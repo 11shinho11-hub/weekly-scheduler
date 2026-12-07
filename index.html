@@ -1107,6 +1107,25 @@
   let eventItems = loadPreset("presets_events", DEFAULT_EVENTS);
   let monthOverrides = loadPreset("month_overrides", {});
 
+  // Auto-remove expired one-time events (past dates strictly before todayKey)
+  (function pruneExpiredEvents() {
+    const before = eventItems.length;
+    eventItems = eventItems.filter((it) => {
+      if (it.repeat === "once" && it.year) {
+        const k = `${it.year}-${pad2(it.month)}-${pad2(it.day)}`;
+        return k >= todayKey;
+      }
+      return true;
+    });
+    if (eventItems.length !== before) savePreset("presets_events", eventItems);
+  })();
+
+  function resolveEventYear(m, d) {
+    const curY = today.getFullYear();
+    const k = `${curY}-${pad2(m)}-${pad2(d)}`;
+    return k < todayKey ? curY + 1 : curY;
+  }
+
   function getEffectiveDayForMonth(kind, idx, defaultDay, ymKey) {
     const map = monthOverrides[ymKey];
     const oKey = `${kind}:${idx}`;
@@ -1184,7 +1203,8 @@
       }
     });
     eventItems.forEach((it, idx) => {
-      if (Number(it.month) === m) {
+      const yearOk = it.repeat === "once" && it.year ? Number(it.year) === y : true;
+      if (yearOk && Number(it.month) === m) {
         const ov = map ? map[`evt:${idx}`] : undefined;
         if (ov === 0) return;
         const effDay = ov !== undefined ? Number(ov) : Number(it.day);
@@ -1826,7 +1846,7 @@
       const when = document.createElement("span");
       when.className = "preset-when";
       when.textContent = activePresetTab === "events"
-        ? `${it.month}/${it.day}`
+        ? (it.repeat === "once" ? `${it.month}/${it.day} · 1회` : `매년 ${it.month}/${it.day}`)
         : it.mode === "dow"
           ? formatWeekdayLabel(it)
           : (it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`);
@@ -1853,6 +1873,9 @@
     });
 
     if (activePresetTab === "events") {
+      const repSel = document.createElement("select");
+      repSel.className = "preset-select";
+      repSel.innerHTML = `<option value="once" selected>1회만</option><option value="yearly">매년</option>`;
       const mIn = document.createElement("input");
       mIn.type = "number"; mIn.min = "1"; mIn.max = "12"; mIn.placeholder = "월"; mIn.className = "preset-input-date";
       const dIn = document.createElement("input");
@@ -1864,11 +1887,17 @@
       addBtn.addEventListener("click", () => {
         const m = parseInt(mIn.value, 10), d = parseInt(dIn.value, 10), text = tIn.value.trim();
         if (!m || m < 1 || m > 12 || !d || d < 1 || d > 31 || !text) { showToast("월·일과 내용을 입력하세요"); return; }
-        items.push({ month: m, day: d, text });
+        const rep = repSel.value;
+        if (rep === "once") {
+          items.push({ year: resolveEventYear(m, d), month: m, day: d, repeat: "once", text });
+        } else {
+          items.push({ month: m, day: d, repeat: "yearly", text });
+        }
         savePreset(storageKey, items);
         renderPresetTab();
         applyViewMode();
       });
+      presetAddRowEl.appendChild(repSel);
       presetAddRowEl.appendChild(mIn);
       presetAddRowEl.appendChild(dIn);
       presetAddRowEl.appendChild(tIn);
@@ -1987,13 +2016,17 @@
     presetEditFields.innerHTML = "";
 
     if (tab === "events") {
+      const repSel = document.createElement("select");
+      repSel.className = "preset-select"; repSel.id = "peRepeat";
+      repSel.innerHTML = `<option value="once">1회만</option><option value="yearly">매년</option>`;
+      repSel.value = it.repeat === "once" ? "once" : "yearly";
       const mIn = document.createElement("input");
       mIn.type = "number"; mIn.min = "1"; mIn.max = "12"; mIn.value = String(it.month); mIn.className = "preset-input-date"; mIn.id = "peMonth";
       const dIn = document.createElement("input");
       dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.value = String(it.day); dIn.className = "preset-input-date"; dIn.id = "peDay";
       const tIn = document.createElement("input");
       tIn.type = "text"; tIn.value = it.text; tIn.className = "preset-input-text"; tIn.id = "peText";
-      presetEditFields.appendChild(mIn); presetEditFields.appendChild(dIn); presetEditFields.appendChild(tIn);
+      presetEditFields.appendChild(repSel); presetEditFields.appendChild(mIn); presetEditFields.appendChild(dIn); presetEditFields.appendChild(tIn);
     } else if (tab === "monthly") {
       if (it.mode === "dow") {
         const wkSel = document.createElement("select");
@@ -2048,8 +2081,11 @@
 
     if (tab === "events") {
       const m = parseInt(document.getElementById("peMonth")?.value || "", 10);
+      const rep = document.getElementById("peRepeat")?.value || "once";
       if (!m || m < 1 || m > 12 || !d || d < 1 || d > 31 || !text) { showToast("월·일과 내용을 입력하세요"); return; }
-      items[idx] = { month: m, day: d, text };
+      items[idx] = rep === "once"
+        ? { year: resolveEventYear(m, d), month: m, day: d, repeat: "once", text }
+        : { month: m, day: d, repeat: "yearly", text };
     } else if (tab === "monthly") {
       if (items[idx] && items[idx].mode === "dow") {
         const wk = Number(document.getElementById("peWeek")?.value || 0);
