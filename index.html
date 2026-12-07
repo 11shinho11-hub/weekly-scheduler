@@ -193,6 +193,10 @@
   .chip-btn:active {
     transform: scale(0.97);
   }
+  .chip-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
 
   /* List view: tight 1-line-per-day notepad rows */
   .day-list {
@@ -799,7 +803,9 @@
           <button type="button" class="chip-btn" id="sortBtn">미래가 위</button>
           <button type="button" class="chip-btn" id="addWeekBtn">+1주</button>
           <button type="button" class="chip-btn" id="backupBtn">백업</button>
-        <button type="button" class="chip-btn" id="refreshBtn" title="새로고침">↻</button>
+          <button type="button" class="chip-btn" id="undoBtn" title="뒤로가기(실행취소)" disabled>↶</button>
+          <button type="button" class="chip-btn" id="redoBtn" title="앞으로가기(다시실행)" disabled>↷</button>
+          <button type="button" class="chip-btn" id="refreshBtn" title="새로고침">↻</button>
         </div>
       </div>
 
@@ -1471,8 +1477,12 @@
   let pendingHideDate = null;
 
   tempMemoInput.value = localStorage.getItem("temp_memo:" + todayKey) || "";
+  lastKnownVals["temp_memo:" + todayKey] = tempMemoInput.value;
   tempMemoInput.addEventListener("input", () => {
-    localStorage.setItem("temp_memo:" + todayKey, tempMemoInput.value);
+    const sKey = "temp_memo:" + todayKey;
+    const prev = lastKnownVals[sKey] !== undefined ? lastKnownVals[sKey] : "";
+    recordEdit(sKey, prev, tempMemoInput.value);
+    localStorage.setItem(sKey, tempMemoInput.value);
   });
   restoreTodayBtn.addEventListener("click", () => {
     localStorage.removeItem("hidden_before");
@@ -1508,6 +1518,52 @@
   const sortBtn = document.getElementById("sortBtn");
   const addWeekBtn = document.getElementById("addWeekBtn");
   const backupBtn = document.getElementById("backupBtn");
+  const undoBtn = document.getElementById("undoBtn");
+  const redoBtn = document.getElementById("redoBtn");
+
+  const undoStack = [];
+  const redoStack = [];
+  let lastKnownVals = {};
+
+  function updateHistoryButtons() {
+    undoBtn.disabled = undoStack.length === 0;
+    redoBtn.disabled = redoStack.length === 0;
+  }
+
+  function recordEdit(storageKey, prevVal, nextVal) {
+    if (prevVal === nextVal) return;
+    undoStack.push({ key: storageKey, prev: prevVal, next: nextVal });
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack.length = 0;
+    lastKnownVals[storageKey] = nextVal;
+    updateHistoryButtons();
+  }
+
+  function applyHistoryEntry(storageKey, val) {
+    localStorage.setItem(storageKey, val);
+    lastKnownVals[storageKey] = val;
+    if (storageKey === "temp_memo:" + todayKey) {
+      tempMemoInput.value = val;
+    } else if (storageKey.startsWith("day:")) {
+      renderSchedule();
+    }
+  }
+
+  undoBtn.addEventListener("click", () => {
+    const entry = undoStack.pop();
+    if (!entry) return;
+    redoStack.push(entry);
+    applyHistoryEntry(entry.key, entry.prev);
+    updateHistoryButtons();
+  });
+
+  redoBtn.addEventListener("click", () => {
+    const entry = redoStack.pop();
+    if (!entry) return;
+    undoStack.push(entry);
+    applyHistoryEntry(entry.key, entry.next);
+    updateHistoryButtons();
+  });
 
   function getDayText(key) {
     const saved = localStorage.getItem("day:" + key);
@@ -1563,9 +1619,13 @@
     textarea.rows = 1;
     textarea.value = getDayText(key);
     if (isToday) textarea.placeholder = "오늘 일정";
+    lastKnownVals["day:" + key] = textarea.value;
 
     textarea.addEventListener("input", () => {
-      localStorage.setItem("day:" + key, textarea.value);
+      const sKey = "day:" + key;
+      const prev = lastKnownVals[sKey] !== undefined ? lastKnownVals[sKey] : "";
+      recordEdit(sKey, prev, textarea.value);
+      localStorage.setItem(sKey, textarea.value);
       autoResize(textarea);
     });
 

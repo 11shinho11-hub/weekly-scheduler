@@ -1,5 +1,5 @@
 /* 주간스케줄 서비스 워커 — 온라인에서는 항상 최신 버전을 먼저 받고, 오프라인일 때만 캐시를 사용한다. */
-const CACHE = "weekly-scheduler-v7";
+const CACHE = "weekly-scheduler-v8";
 const ASSETS = [
   "./",
   "./index.html",
