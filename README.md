@@ -35,3 +35,16 @@
 | `manifest.json` | 앱 이름·아이콘·standalone 표시 설정 |
 | `sw.js` | 오프라인 캐시 서비스 워커 |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-180.png` | 홈 화면 아이콘 |
+
+## 배포
+
+GitHub Pages는 **`gh-pages` 브랜치**를 배포 원본으로 쓰고 있습니다(사이트 주소: <https://11shinho11-hub.github.io/weekly-scheduler/>).
+
+수정한 뒤에는 `main`과 `gh-pages` 두 브랜치에 함께 올려 주세요.
+
+```sh
+git push origin main
+git push origin main:gh-pages
+```
+
+반영까지 보통 30~60초 걸립니다. 이 저장소의 `index.html`에는 개인 데이터를 넣지 않습니다(메모·일정은 각 기기 브라우저에만 저장됩니다).
