@@ -896,8 +896,9 @@
 
   <div class="modal-backdrop" id="overrideModal" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <p class="modal-title" id="overrideTitle">이 달만 날짜 변경</p>
+      <p class="modal-title" id="overrideTitle">일정 수정 · 이 달만 변경</p>
       <p class="modal-desc" id="overrideDesc"></p>
+      <input type="text" class="override-select" id="overrideTextInput" placeholder="일정 내용" style="margin-bottom:8px;">
       <select class="override-select" id="overrideDaySelect"></select>
       <div class="modal-stack" id="overrideRangeActions" style="display:none;margin-bottom:12px;">
         <button type="button" class="modal-btn" id="overrideKeepOnlyBtn">이 날만 남기기 (나머지 숨김)</button>
@@ -907,11 +908,23 @@
         <button type="button" class="modal-btn danger" id="overrideHideBtn" style="margin-right:auto;">이 달만 삭제</button>
         <button type="button" class="modal-btn" id="overrideResetBtn" style="display:none;">원래대로</button>
         <button type="button" class="modal-btn" id="overrideCancelBtn">취소</button>
-        <button type="button" class="modal-btn primary" id="overrideSaveBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">변경</button>
+        <button type="button" class="modal-btn primary" id="overrideSaveBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">저장</button>
       </div>
       <div class="modal-actions" id="overrideRangeFooter" style="display:none;">
         <button type="button" class="modal-btn" id="overrideRangeResetBtn" style="margin-right:auto;display:none;">원래대로</button>
-        <button type="button" class="modal-btn" id="overrideRangeCancelBtn">닫기</button>
+        <button type="button" class="modal-btn" id="overrideRangeCancelBtn">취소</button>
+        <button type="button" class="modal-btn primary" id="overrideRangeSaveTextBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">내용 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="restoreHiddenModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title" id="restoreHiddenTitle">지운 반복·구독·이벤트 복구</p>
+      <p class="modal-desc" id="restoreHiddenDesc"></p>
+      <div class="modal-stack" id="restoreHiddenList"></div>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="restoreHiddenCloseBtn">닫기</button>
       </div>
     </div>
   </div>
@@ -1230,6 +1243,7 @@
   const overrideModal = document.getElementById("overrideModal");
   const overrideTitle = document.getElementById("overrideTitle");
   const overrideDesc = document.getElementById("overrideDesc");
+  const overrideTextInput = document.getElementById("overrideTextInput");
   const overrideDaySelect = document.getElementById("overrideDaySelect");
   const overrideRangeActions = document.getElementById("overrideRangeActions");
   const overrideSingleActions = document.getElementById("overrideSingleActions");
@@ -1242,12 +1256,116 @@
   const overrideSaveBtn = document.getElementById("overrideSaveBtn");
   const overrideRangeResetBtn = document.getElementById("overrideRangeResetBtn");
   const overrideRangeCancelBtn = document.getElementById("overrideRangeCancelBtn");
+  const overrideRangeSaveTextBtn = document.getElementById("overrideRangeSaveTextBtn");
+  const restoreHiddenModal = document.getElementById("restoreHiddenModal");
+  const restoreHiddenTitle = document.getElementById("restoreHiddenTitle");
+  const restoreHiddenDesc = document.getElementById("restoreHiddenDesc");
+  const restoreHiddenList = document.getElementById("restoreHiddenList");
+  const restoreHiddenCloseBtn = document.getElementById("restoreHiddenCloseBtn");
   let activeOverrideTarget = null;
+
+  function getHiddenAutoItemsForDate(date) {
+    const y = date.getFullYear();
+    const m = date.getMonth() + 1;
+    const d = date.getDate();
+    const ymKey = `${y}-${pad2(m)}`;
+    const map = monthOverrides[ymKey];
+    if (!map) return [];
+    const out = [];
+    monthlyItems.forEach((it, idx) => {
+      const oKey = `mon:${idx}`;
+      const ov = map[oKey];
+      if (ov === undefined) return;
+      if (it.mode === "dow") {
+        if (matchesWeekdayItem(date, it) && ov && Array.isArray(ov.hide) && ov.hide.includes(d)) {
+          out.push({ kind: "mon", idx, text: it.text, ymKey, oKey, isDow: true, day: d });
+        }
+      } else {
+        const startDay = Number(it.day);
+        const endDay = it.endDay ? Number(it.endDay) : startDay;
+        if (endDay > startDay) {
+          if (d >= startDay && d <= endDay && Array.isArray(ov) && !ov.includes(d)) {
+            out.push({ kind: "mon", idx, text: it.text, ymKey, oKey, isRange: true, day: d });
+          }
+        } else if (startDay === d && ov === 0) {
+          out.push({ kind: "mon", idx, text: it.text, ymKey, oKey, day: d });
+        }
+      }
+    });
+    subsItems.forEach((it, idx) => {
+      const oKey = `sub:${idx}`;
+      if (Number(it.day) === d && map[oKey] === 0) {
+        out.push({ kind: "sub", idx, text: it.text, ymKey, oKey, day: d });
+      }
+    });
+    eventItems.forEach((it, idx) => {
+      const yearOk = it.repeat === "once" && it.year ? Number(it.year) === y : true;
+      const oKey = `evt:${idx}`;
+      if (yearOk && Number(it.month) === m && Number(it.day) === d && map[oKey] === 0) {
+        out.push({ kind: "evt", idx, text: it.text, ymKey, oKey, day: d });
+      }
+    });
+    return out;
+  }
+
+  function openRestoreHiddenModal(date, hiddenItems) {
+    const m = date.getMonth() + 1;
+    const d = date.getDate();
+    restoreHiddenTitle.textContent = `${m}월 ${d}일 (${DOW[date.getDay()]}) 지운 일정 복구`;
+    restoreHiddenDesc.textContent = "이 날에서 뺐던 반복·구독·이벤트를 다시 넣을 수 있어요.";
+    restoreHiddenList.innerHTML = "";
+    hiddenItems.forEach((h) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "modal-btn";
+      btn.textContent = `다시 넣기: ${h.text}`;
+      btn.addEventListener("click", () => {
+        const map = monthOverrides[h.ymKey];
+        if (map) {
+          if (h.isDow && map[h.oKey] && Array.isArray(map[h.oKey].hide)) {
+            map[h.oKey].hide = map[h.oKey].hide.filter((x) => x !== h.day);
+            if (map[h.oKey].hide.length === 0) delete map[h.oKey];
+          } else if (h.isRange && Array.isArray(map[h.oKey])) {
+            if (!map[h.oKey].includes(h.day)) map[h.oKey].push(h.day);
+          } else {
+            delete map[h.oKey];
+          }
+          if (Object.keys(map).length === 0) delete monthOverrides[h.ymKey];
+          savePreset("month_overrides", monthOverrides);
+        }
+        restoreHiddenModal.classList.remove("open");
+        applyViewMode();
+        showToast(`${h.text} 다시 넣었어요`);
+      });
+      restoreHiddenList.appendChild(btn);
+    });
+    restoreHiddenModal.classList.add("open");
+  }
+
+  restoreHiddenCloseBtn.addEventListener("click", () => restoreHiddenModal.classList.remove("open"));
+
+  function saveEditedAutoText(item, newText) {
+    const trimmed = newText.trim();
+    if (!trimmed || trimmed === item.text) return false;
+    if (item.kind === "mon" && monthlyItems[item.idx]) {
+      monthlyItems[item.idx].text = trimmed;
+      savePreset("presets_monthly", monthlyItems);
+    } else if (item.kind === "sub" && subsItems[item.idx]) {
+      subsItems[item.idx].text = trimmed;
+      savePreset("presets_subs", subsItems);
+    } else if (item.kind === "evt" && eventItems[item.idx]) {
+      eventItems[item.idx].text = trimmed;
+      savePreset("presets_events", eventItems);
+    }
+    renderPresetTab();
+    return true;
+  }
 
   function openOverrideModal(item) {
     activeOverrideTarget = item;
     const [y, m] = item.ymKey.split("-").map(Number);
     overrideTitle.textContent = item.text;
+    overrideTextInput.value = item.text;
 
     if (item.isDow) {
       overrideDesc.textContent = `${y}년 ${m}월 ${item.effDay}일 · ${item.origLabel} 반복`;
@@ -1363,11 +1481,23 @@
     showToast(`${effDay}일만 뺐어요`);
   });
 
+  overrideRangeSaveTextBtn.addEventListener("click", () => {
+    if (!activeOverrideTarget) return;
+    const changed = saveEditedAutoText(activeOverrideTarget, overrideTextInput.value);
+    closeOverrideModal();
+    if (changed) {
+      applyViewMode();
+      showToast("내용을 수정했어요");
+    }
+  });
+
   overrideSaveBtn.addEventListener("click", () => {
     if (!activeOverrideTarget) return;
-    const { kind, idx, origDay, ymKey } = activeOverrideTarget;
+    const { kind, idx, origDay, effDay, ymKey } = activeOverrideTarget;
+    const textChanged = saveEditedAutoText(activeOverrideTarget, overrideTextInput.value);
     const newDay = Number(overrideDaySelect.value);
     const oKey = `${kind}:${idx}`;
+    const dayChanged = newDay !== effDay;
     if (newDay === origDay) {
       if (monthOverrides[ymKey]) {
         delete monthOverrides[ymKey][oKey];
@@ -1380,7 +1510,8 @@
     savePreset("month_overrides", monthOverrides);
     closeOverrideModal();
     applyViewMode();
-    showToast(`${ymKey.split("-")[1]}월만 ${newDay}일로 옮겼어요`);
+    if (dayChanged) showToast(`${ymKey.split("-")[1]}월만 ${newDay}일로 옮겼어요`);
+    else if (textChanged) showToast("내용을 수정했어요");
   });
 
   // History helpers for top/bottom memos
@@ -1609,11 +1740,18 @@
     label.appendChild(numSpan);
     label.appendChild(dowSpan);
     label.addEventListener("click", () => {
-      pendingHideDate = date;
-      const next = addDays(date, 1);
-      hideDayTitle.textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${DOW[date.getDay()]}) 가리기`;
-      hideDayDesc.textContent = `이 날까지 완료 처리하고 ${next.getMonth() + 1}월 ${next.getDate()}일부터 남길까요?`;
-      hideDayModal.classList.add("open");
+      if (isToday) {
+        pendingHideDate = date;
+        const next = addDays(date, 1);
+        hideDayTitle.textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${DOW[date.getDay()]}) 가리기`;
+        hideDayDesc.textContent = `이 날까지 완료 처리하고 ${next.getMonth() + 1}월 ${next.getDate()}일부터 남길까요?`;
+        hideDayModal.classList.add("open");
+      } else {
+        const hiddenItems = getHiddenAutoItemsForDate(date);
+        if (hiddenItems.length > 0) {
+          openRestoreHiddenModal(date, hiddenItems);
+        }
+      }
     });
 
     const inputWrap = document.createElement("div");
