@@ -1,55 +1,28 @@
-/* 주간스케줄 서비스 워커 — 온라인에서는 항상 최신 버전을 먼저 받고, 오프라인일 때만 캐시를 사용한다. */
-const CACHE = "weekly-scheduler-v11";
-const ASSETS = [
-  "./",
-  "./index.html",
-  "./manifest.json",
-  "./icon.svg",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./icon-180.png"
-];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+/* 주간스케줄 — 서비스 워커 정리용.
+   2026-12-08: 캐시 저장 기능을 없애기로 하면서, 이전 버전이 등록해 둔
+   서비스 워커가 남아 있는 기기에서도 캐시를 모두 지우고 스스로 등록을 해제한다.
+   새로 설치되는 기기에서는 아무도 이 파일을 등록하지 않는다. */
+self.addEventListener("install", () => {
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    (async () => {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      } catch (e) {
+        /* 캐시를 못 지워도 등록 해제는 진행한다 */
+      }
+      try {
+        await self.registration.unregister();
+      } catch (e) {
+        /* 이미 해제되었으면 그대로 둔다 */
+      }
+    })()
   );
 });
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-
-  event.respondWith(
-    caches.open(CACHE).then((cache) =>
-      fetch(req, { cache: "no-store" })
-        .then((res) => {
-          if (res && res.ok) cache.put(req, res.clone());
-          return res;
-        })
-        .catch(() =>
-          cache.match(req, { ignoreSearch: true }).then((cached) => {
-            if (cached) return cached;
-            if (req.mode === "navigate") return cache.match("./index.html");
-            return Response.error();
-          })
-        )
-    )
-  );
-});
+/* 캐시를 쓰지 않는다. 모든 요청은 브라우저가 평소처럼 네트워크로 보낸다. */
+self.addEventListener("fetch", () => {});

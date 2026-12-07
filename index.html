@@ -448,6 +448,113 @@
     border-radius: 8px;
     cursor: pointer;
   }
+  .cal-today-btn {
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--today);
+    cursor: pointer;
+    font-family: inherit;
+    margin-left: 6px;
+  }
+  .dday-section {
+    margin: 8px 0 4px;
+  }
+  .dday-empty-btn {
+    background: none;
+    border: none;
+    padding: 2px 4px;
+    font-size: 10.5px;
+    font-family: inherit;
+    color: var(--ink-faint);
+    opacity: 0.4;
+    cursor: pointer;
+  }
+  .dday-empty-btn:hover { opacity: 0.85; }
+  .dday-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0 6px;
+  }
+  .dday-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .dday-chip-badge {
+    font-weight: 700;
+    color: var(--today);
+    font-variant-numeric: tabular-nums;
+  }
+  .dday-chip-badge.is-plus { color: var(--saturday); }
+  .dday-chip-badge.is-dday { color: var(--holiday); }
+  .dday-add-chip {
+    background: none;
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: var(--ink-faint);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .layout-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 10px 2px 6px;
+  }
+  .layout-gear-btn {
+    background: none;
+    border: none;
+    padding: 4px 6px;
+    font-size: 11.5px;
+    color: var(--ink-faint);
+    opacity: 0.65;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .layout-gear-btn:hover { opacity: 1; }
+  .layout-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .layout-row label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .layout-move-btn {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .layout-move-btn:disabled { opacity: 0.3; cursor: default; }
 
   .cal-grid {
     display: grid;
@@ -800,7 +907,7 @@
       </div>
     </section>
 
-    <section class="schedule-section" aria-label="주간 스케줄">
+    <section class="schedule-section" id="scheduleSection" aria-label="주간 스케줄">
       <div class="schedule-toolbar">
         <span class="range-badge" id="rangeBadge"></span>
         <div class="toolbar-actions">
@@ -833,7 +940,10 @@
       <div class="cal-wrap" id="calView">
         <div class="cal-head">
           <button type="button" class="cal-nav-btn" id="calPrevBtn">◀</button>
-          <span class="cal-month-title" id="calMonthTitle"></span>
+          <div style="display:flex;align-items:center;">
+            <span class="cal-month-title" id="calMonthTitle"></span>
+            <button type="button" class="cal-today-btn" id="calTodayBtn">오늘</button>
+          </div>
           <button type="button" class="cal-nav-btn" id="calNextBtn">▶</button>
         </div>
         <div class="cal-grid" id="calGrid"></div>
@@ -853,7 +963,9 @@
       </div>
     </section>
 
-    <section class="preset-section" aria-label="반복 일정 및 이벤트 세팅">
+    <section class="dday-section" id="ddaySection" aria-label="디데이"></section>
+
+    <section class="preset-section" id="presetSection" aria-label="반복 일정 및 이벤트 세팅">
       <div class="preset-tabs">
         <button type="button" class="preset-tab active" data-tab="monthly">매달 반복</button>
         <button type="button" class="preset-tab" data-tab="subs">구독</button>
@@ -862,6 +974,10 @@
       <div class="preset-list" id="presetList"></div>
       <div class="preset-add-row" id="presetAddRow"></div>
     </section>
+
+    <div class="layout-footer" id="layoutFooter">
+      <button type="button" class="layout-gear-btn" id="layoutGearBtn" title="화면 구성 설정">⚙️ 화면 설정</button>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -882,6 +998,8 @@
       <p class="modal-title">백업 · 저장 이력</p>
       <p class="modal-desc">모든 일정과 위·아래 메모는 자동 동기화되며, 파일로 따로 저장하거나 복원할 수 있어요.</p>
       <div class="modal-stack">
+        <button type="button" class="modal-btn" id="exportPngBtn">전체화면 이미지 저장 (PNG)</button>
+        <button type="button" class="modal-btn" id="exportNotesBtn">메모장 양식으로 복사 · 보내기</button>
         <button type="button" class="modal-btn" id="exportJsonBtn">전체 백업 저장 (.json)</button>
         <button type="button" class="modal-btn" id="exportTxtBtn">텍스트로 내보내기 (.txt)</button>
         <button type="button" class="modal-btn" id="importJsonBtn">백업 파일에서 복원</button>
@@ -914,6 +1032,48 @@
         <button type="button" class="modal-btn" id="overrideRangeResetBtn" style="margin-right:auto;display:none;">원래대로</button>
         <button type="button" class="modal-btn" id="overrideRangeCancelBtn">취소</button>
         <button type="button" class="modal-btn primary" id="overrideRangeSaveTextBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">내용 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="notesExportModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title">메모장 양식</p>
+      <p class="modal-desc">아래 내용을 꾹 눌러 전체 선택 → 복사해서 애플 메모장에 붙여넣으세요.</p>
+      <textarea id="notesExportTextarea" class="override-select" rows="10" readonly style="font-size:12px;line-height:1.5;user-select:all;-webkit-user-select:all;"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="notesExportShareBtn" style="display:none;">공유 / 메모장 보내기</button>
+        <button type="button" class="modal-btn primary" id="notesExportCloseBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="layoutModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title">화면 구성 설정</p>
+      <p class="modal-desc">각 영역을 보이거나 가리고, 위아래 순서를 바꿀 수 있어요.</p>
+      <div class="modal-stack" id="layoutList"></div>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="layoutResetBtn" style="margin-right:auto;">기본 순서</button>
+        <button type="button" class="modal-btn primary" id="layoutCloseBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">완료</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="ddayModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title" id="ddayModalTitle">디데이 설정</p>
+      <p class="modal-desc">목표일까지 남은 날(D-) 또는 지난 날(D+)을 표시해요.</p>
+      <input type="text" class="override-select" id="ddayTitleInput" placeholder="제목 (예: 시험, 기념일)" style="margin-bottom:8px;">
+      <input type="date" class="override-select" id="ddayDateInput" style="margin-bottom:8px;">
+      <select class="override-select" id="ddayModeSelect">
+        <option value="dday">디데이 기준 (당일 D-Day / 전 D-N / 후 D+N)</option>
+        <option value="count1">1일째부터 세기 (당일 D+1 / 다음날 D+2)</option>
+      </select>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn danger" id="ddayDeleteBtn" style="margin-right:auto;display:none;">삭제</button>
+        <button type="button" class="modal-btn" id="ddayCancelBtn">취소</button>
+        <button type="button" class="modal-btn primary" id="ddaySaveBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">저장</button>
       </div>
     </div>
   </div>
@@ -964,6 +1124,7 @@
   const DEFAULT_SUBS = [];
 
   const DEFAULT_EVENTS = [];
+  const DEFAULT_DDAYS = [];
 
   // Lifetime Korean public holiday calculator (1900-2100 lunar + solar + substitute holidays)
   const LUNAR_INFO = [
@@ -1129,6 +1290,7 @@
   let monthlyItems = loadPreset("presets_monthly", DEFAULT_MONTHLY);
   let subsItems = loadPreset("presets_subs", DEFAULT_SUBS);
   let eventItems = loadPreset("presets_events", DEFAULT_EVENTS);
+  let ddayItems = loadPreset("presets_ddays", DEFAULT_DDAYS);
   let monthOverrides = loadPreset("month_overrides", {});
 
   // Auto-remove expired one-time events (past dates strictly before todayKey)
@@ -1847,6 +2009,7 @@
   const calMonthTitle = document.getElementById("calMonthTitle");
   const calGrid = document.getElementById("calGrid");
   const calPrevBtn = document.getElementById("calPrevBtn");
+  const calTodayBtn = document.getElementById("calTodayBtn");
   const calNextBtn = document.getElementById("calNextBtn");
   const calDetailTitle = document.getElementById("calDetailTitle");
   const calDetailAuto = document.getElementById("calDetailAuto");
@@ -1931,6 +2094,14 @@
     if (calMonth < 0) { calMonth = 11; calYear -= 1; }
     renderCalendar();
   });
+  if (calTodayBtn) {
+    calTodayBtn.addEventListener("click", () => {
+      calYear = today.getFullYear();
+      calMonth = today.getMonth();
+      selectedCalKey = todayKey;
+      renderCalendar();
+    });
+  }
 
   calNextBtn.addEventListener("click", () => {
     calMonth += 1;
@@ -2327,6 +2498,8 @@
   // Backup & History Modal
   const backupModal = document.getElementById("backupModal");
   const backupCloseBtn = document.getElementById("backupCloseBtn");
+  const exportPngBtn = document.getElementById("exportPngBtn");
+  const exportNotesBtn = document.getElementById("exportNotesBtn");
   const exportJsonBtn = document.getElementById("exportJsonBtn");
   const exportTxtBtn = document.getElementById("exportTxtBtn");
   const importJsonBtn = document.getElementById("importJsonBtn");
@@ -2355,9 +2528,219 @@
       presets_monthly: monthlyItems,
       presets_subs: subsItems,
       presets_events: eventItems,
+      presets_ddays: ddayItems,
+      layout_config: layoutConfig,
       month_overrides: monthOverrides
     };
   }
+
+  // Layout visibility & order configuration
+  const DEFAULT_LAYOUT = [
+    { id: "topMemo", label: "위 메모", visible: true },
+    { id: "schedule", label: "주간 스케줄", visible: true },
+    { id: "bottomMemo", label: "아래 메모", visible: true },
+    { id: "dday", label: "디데이", visible: true },
+    { id: "presets", label: "반복 · 구독 · 이벤트", visible: true }
+  ];
+  let layoutConfig = loadPreset("layout_config", DEFAULT_LAYOUT);
+  const layoutWrap = document.querySelector(".wrap");
+  const layoutFooter = document.getElementById("layoutFooter");
+  const layoutGearBtn = document.getElementById("layoutGearBtn");
+  const layoutModal = document.getElementById("layoutModal");
+  const layoutList = document.getElementById("layoutList");
+  const layoutResetBtn = document.getElementById("layoutResetBtn");
+  const layoutCloseBtn = document.getElementById("layoutCloseBtn");
+  const SECTION_MAP = {
+    topMemo: document.getElementById("topMemoCard"),
+    schedule: document.getElementById("scheduleSection"),
+    bottomMemo: document.getElementById("bottomMemoCard"),
+    dday: document.getElementById("ddaySection"),
+    presets: document.getElementById("presetSection")
+  };
+
+  function applyLayoutConfig() {
+    if (!Array.isArray(layoutConfig) || layoutConfig.length === 0) {
+      layoutConfig = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+    }
+    const seenIds = new Set(layoutConfig.map((x) => x.id));
+    DEFAULT_LAYOUT.forEach((def) => {
+      if (!seenIds.has(def.id)) layoutConfig.push({ ...def });
+    });
+    layoutConfig.forEach((item) => {
+      const el = SECTION_MAP[item.id];
+      if (!el) return;
+      el.style.display = item.visible === false ? "none" : "";
+      layoutWrap.insertBefore(el, layoutFooter);
+    });
+  }
+
+  function renderLayoutModal() {
+    layoutList.innerHTML = "";
+    layoutConfig.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = "layout-row";
+      const lbl = document.createElement("label");
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = item.visible !== false;
+      chk.addEventListener("change", () => {
+        item.visible = chk.checked;
+        savePreset("layout_config", layoutConfig);
+        applyLayoutConfig();
+      });
+      const txt = document.createElement("span");
+      txt.textContent = item.label;
+      lbl.appendChild(chk);
+      lbl.appendChild(txt);
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button"; upBtn.className = "layout-move-btn"; upBtn.textContent = "↑";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        if (idx <= 0) return;
+        const tmp = layoutConfig[idx - 1];
+        layoutConfig[idx - 1] = layoutConfig[idx];
+        layoutConfig[idx] = tmp;
+        savePreset("layout_config", layoutConfig);
+        applyLayoutConfig();
+        renderLayoutModal();
+      });
+
+      const dnBtn = document.createElement("button");
+      dnBtn.type = "button"; dnBtn.className = "layout-move-btn"; dnBtn.textContent = "↓";
+      dnBtn.disabled = idx === layoutConfig.length - 1;
+      dnBtn.addEventListener("click", () => {
+        if (idx >= layoutConfig.length - 1) return;
+        const tmp = layoutConfig[idx + 1];
+        layoutConfig[idx + 1] = layoutConfig[idx];
+        layoutConfig[idx] = tmp;
+        savePreset("layout_config", layoutConfig);
+        applyLayoutConfig();
+        renderLayoutModal();
+      });
+
+      row.appendChild(lbl);
+      row.appendChild(upBtn);
+      row.appendChild(dnBtn);
+      layoutList.appendChild(row);
+    });
+  }
+
+  layoutGearBtn.addEventListener("click", () => { renderLayoutModal(); layoutModal.classList.add("open"); });
+  layoutCloseBtn.addEventListener("click", () => layoutModal.classList.remove("open"));
+  layoutResetBtn.addEventListener("click", () => {
+    layoutConfig = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+    savePreset("layout_config", layoutConfig);
+    applyLayoutConfig();
+    renderLayoutModal();
+  });
+
+  // D-Day rendering & modal
+  const ddaySection = document.getElementById("ddaySection");
+  const ddayModal = document.getElementById("ddayModal");
+  const ddayModalTitle = document.getElementById("ddayModalTitle");
+  const ddayTitleInput = document.getElementById("ddayTitleInput");
+  const ddayDateInput = document.getElementById("ddayDateInput");
+  const ddayModeSelect = document.getElementById("ddayModeSelect");
+  const ddayDeleteBtn = document.getElementById("ddayDeleteBtn");
+  const ddayCancelBtn = document.getElementById("ddayCancelBtn");
+  const ddaySaveBtn = document.getElementById("ddaySaveBtn");
+  let editingDdayIdx = -1;
+
+  function calcDdayBadge(dateStr, mode) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    if (!y || !m || !d) return { text: "", cls: "" };
+    const target = new Date(y, m - 1, d);
+    const diff = Math.round((today - target) / 86400000);
+    if (mode === "count1") {
+      if (diff >= 0) return { text: `D+${diff + 1}`, cls: "is-plus" };
+      return { text: `D${diff}`, cls: "" };
+    }
+    if (diff === 0) return { text: "D-Day", cls: "is-dday" };
+    if (diff > 0) return { text: `D+${diff}`, cls: "is-plus" };
+    return { text: `D${diff}`, cls: "" };
+  }
+
+  function openDdayModal(idx) {
+    editingDdayIdx = idx;
+    if (idx >= 0 && ddayItems[idx]) {
+      const it = ddayItems[idx];
+      ddayModalTitle.textContent = "디데이 수정";
+      ddayTitleInput.value = it.title || "";
+      ddayDateInput.value = it.date || todayKey;
+      ddayModeSelect.value = it.mode || "dday";
+      ddayDeleteBtn.style.display = "inline-flex";
+    } else {
+      ddayModalTitle.textContent = "디데이 추가";
+      ddayTitleInput.value = "";
+      ddayDateInput.value = todayKey;
+      ddayModeSelect.value = "dday";
+      ddayDeleteBtn.style.display = "none";
+    }
+    ddayModal.classList.add("open");
+  }
+
+  function renderDdays() {
+    if (!ddaySection) return;
+    ddaySection.innerHTML = "";
+    if (!ddayItems || ddayItems.length === 0) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dday-empty-btn";
+      btn.textContent = "+ D-Day";
+      btn.addEventListener("click", () => openDdayModal(-1));
+      ddaySection.appendChild(btn);
+      return;
+    }
+    const bar = document.createElement("div");
+    bar.className = "dday-bar";
+    ddayItems.forEach((it, idx) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "dday-chip";
+      const badge = calcDdayBadge(it.date, it.mode);
+      const tSpan = document.createElement("span");
+      tSpan.textContent = it.title;
+      const bSpan = document.createElement("span");
+      bSpan.className = "dday-chip-badge " + badge.cls;
+      bSpan.textContent = badge.text;
+      chip.appendChild(tSpan);
+      chip.appendChild(bSpan);
+      chip.addEventListener("click", () => openDdayModal(idx));
+      bar.appendChild(chip);
+    });
+    const addChip = document.createElement("button");
+    addChip.type = "button";
+    addChip.className = "dday-add-chip";
+    addChip.textContent = "+";
+    addChip.addEventListener("click", () => openDdayModal(-1));
+    bar.appendChild(addChip);
+    ddaySection.appendChild(bar);
+  }
+
+  ddayCancelBtn.addEventListener("click", () => ddayModal.classList.remove("open"));
+  ddayDeleteBtn.addEventListener("click", () => {
+    if (editingDdayIdx >= 0) {
+      ddayItems.splice(editingDdayIdx, 1);
+      savePreset("presets_ddays", ddayItems);
+      renderDdays();
+    }
+    ddayModal.classList.remove("open");
+  });
+  ddaySaveBtn.addEventListener("click", () => {
+    const title = ddayTitleInput.value.trim();
+    const date = ddayDateInput.value;
+    const mode = ddayModeSelect.value;
+    if (!title || !date) { showToast("제목과 날짜를 입력하세요"); return; }
+    if (editingDdayIdx >= 0 && ddayItems[editingDdayIdx]) {
+      ddayItems[editingDdayIdx] = { title, date, mode };
+    } else {
+      ddayItems.push({ title, date, mode });
+    }
+    savePreset("presets_ddays", ddayItems);
+    renderDdays();
+    ddayModal.classList.remove("open");
+  });
 
   function triggerDownload(filename, content, mime) {
     const blob = new Blob([content], { type: mime });
@@ -2415,6 +2798,211 @@
 
   backupBtn.addEventListener("click", () => { renderHistoryInModal(); backupModal.classList.add("open"); });
   backupCloseBtn.addEventListener("click", () => backupModal.classList.remove("open"));
+
+  function buildNotesFormatText() {
+    const data = collectAllData();
+    const activeStart = getActiveStartDate();
+    const baseEnd = addDays(activeStart, BASE_DAYS - 1);
+    const endDate = addDays(baseEnd, extraWeeks * 7);
+    const dates = [];
+    for (let d = new Date(activeStart); d <= endDate; d = addDays(d, 1)) dates.push(new Date(d));
+    if (sortOrder === "desc") dates.reverse();
+
+    const dayLines = [];
+    let prevWeekDay = null;
+    dates.forEach((d) => {
+      const k = toKey(d);
+      const prefix = formatDayPrefix(d);
+      const manual = getDayText(k).trim();
+      const autos = getAutoItemsForDate(d).map((a) => a.text);
+      const body = [manual, ...autos].filter(Boolean).join(" / ");
+      if (prevWeekDay !== null && ((sortOrder === "desc" && d.getDay() === 0) || (sortOrder === "asc" && d.getDay() === 1))) {
+        dayLines.push("");
+      }
+      dayLines.push(body ? `${prefix} ${body}` : `${prefix}`);
+      prevWeekDay = d.getDay();
+    });
+
+    return [
+      "================주간스케쥴================",
+      data.memo_top,
+      "",
+      ...dayLines,
+      "",
+      data.memo_bottom
+    ].join("\n");
+  }
+
+  const notesExportModal = document.getElementById("notesExportModal");
+  const notesExportTextarea = document.getElementById("notesExportTextarea");
+  const notesExportShareBtn = document.getElementById("notesExportShareBtn");
+  const notesExportCloseBtn = document.getElementById("notesExportCloseBtn");
+
+  notesExportCloseBtn.addEventListener("click", () => notesExportModal.classList.remove("open"));
+  notesExportShareBtn.addEventListener("click", async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "주간스케줄", text: notesExportTextarea.value });
+        showToast("메모장 양식으로 공유했어요");
+      } catch {}
+    }
+  });
+
+  exportNotesBtn.addEventListener("click", async () => {
+    const noteText = buildNotesFormatText();
+    notesExportTextarea.value = noteText;
+    notesExportShareBtn.style.display = navigator.share ? "inline-flex" : "none";
+    backupModal.classList.remove("open");
+    notesExportModal.classList.add("open");
+    setTimeout(() => { notesExportTextarea.focus(); notesExportTextarea.select(); }, 50);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "주간스케줄", text: noteText });
+      } catch {}
+    }
+  });
+
+  exportPngBtn.addEventListener("click", async () => {
+    try {
+      const data = collectAllData();
+      const activeStart = getActiveStartDate();
+      const baseEnd = addDays(activeStart, BASE_DAYS - 1);
+      const endDate = addDays(baseEnd, extraWeeks * 7);
+      const dates = [];
+      for (let d = new Date(activeStart); d <= endDate; d = addDays(d, 1)) dates.push(new Date(d));
+      if (sortOrder === "desc") dates.reverse();
+
+      const W = 780;
+      const padX = 32;
+      const maxW = W - padX * 2;
+      const scale = 2;
+      const tmpC = document.createElement("canvas");
+      const ctx = tmpC.getContext("2d");
+      const fontBase = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+
+      function wrapLines(text, maxWidth, font) {
+        ctx.font = font;
+        const out = [];
+        String(text || "").split("\n").forEach((para) => {
+          if (!para) { out.push(""); return; }
+          let line = "";
+          for (const ch of para) {
+            if (ctx.measureText(line + ch).width > maxWidth && line) {
+              out.push(line);
+              line = ch;
+            } else {
+              line += ch;
+            }
+          }
+          if (line) out.push(line);
+        });
+        return out;
+      }
+
+      const topLines = wrapLines(data.memo_top, maxW, `14px ${fontBase}`);
+      const bottomLines = wrapLines(data.memo_bottom, maxW, `14px ${fontBase}`);
+      const rowBlocks = [];
+      let lastM = null;
+      dates.forEach((d) => {
+        const mKey = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
+        if (mKey !== lastM) {
+          rowBlocks.push({ type: "month", text: mKey, h: 28 });
+          lastM = mKey;
+        }
+        const k = toKey(d);
+        const manual = getDayText(k).trim();
+        const autos = getAutoItemsForDate(d);
+        const textParts = [];
+        if (manual) textParts.push(manual);
+        autos.forEach((a) => textParts.push(`· ${a.text}`));
+        const fullText = textParts.join("  ");
+        const lines = fullText ? wrapLines(fullText, maxW - 76, `14.5px ${fontBase}`) : [""];
+        const h = Math.max(26, lines.length * 20 + 8);
+        rowBlocks.push({ type: "day", date: d, lines, h, isToday: k === todayKey, isHol: isHoliday(d), isSun: d.getDay() === 0, isSat: d.getDay() === 6 });
+      });
+
+      const totalH = 32 + topLines.length * 21 + 24 + rowBlocks.reduce((s, b) => s + b.h, 0) + 24 + bottomLines.length * 21 + 36;
+      const canvas = document.createElement("canvas");
+      canvas.width = W * scale;
+      canvas.height = totalH * scale;
+      const c = canvas.getContext("2d");
+      c.scale(scale, scale);
+
+      c.fillStyle = "#FBF8F1";
+      c.fillRect(0, 0, W, totalH);
+
+      let y = 32;
+      c.font = `14px ${fontBase}`;
+      c.fillStyle = "#2C2824";
+      topLines.forEach((ln) => { c.fillText(ln, padX, y); y += 21; });
+
+      y += 10;
+      c.strokeStyle = "#E6E0D4";
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(padX, y); c.lineTo(W - padX, y); c.stroke();
+      y += 14;
+
+      rowBlocks.forEach((b) => {
+        if (b.type === "month") {
+          c.font = `700 12px ${fontBase}`;
+          c.fillStyle = "#8C8275";
+          c.fillText(b.text, padX, y + 16);
+          y += b.h;
+          return;
+        }
+        if (b.isToday) {
+          c.fillStyle = "rgba(255, 224, 130, 0.35)";
+          c.fillRect(padX - 6, y + 2, maxW + 12, b.h - 2);
+        } else if (b.isHol || b.isSun) {
+          c.fillStyle = "rgba(220, 68, 55, 0.06)";
+          c.fillRect(padX - 6, y + 2, maxW + 12, b.h - 2);
+        } else if (b.isSat) {
+          c.fillStyle = "rgba(37, 99, 235, 0.06)";
+          c.fillRect(padX - 6, y + 2, maxW + 12, b.h - 2);
+        }
+        c.font = `600 14px ${fontBase}`;
+        c.fillStyle = b.isToday ? "#D97706" : (b.isHol || b.isSun) ? "#DC4437" : b.isSat ? "#2563EB" : "#5A534A";
+        const pfx = formatDayPrefix(b.date) + " " + DOW[b.date.getDay()];
+        c.fillText(pfx, padX, y + 18);
+
+        c.font = `14.5px ${fontBase}`;
+        c.fillStyle = "#2C2824";
+        b.lines.forEach((ln, idx) => {
+          c.fillText(ln, padX + 74, y + 18 + idx * 20);
+        });
+        y += b.h;
+      });
+
+      y += 10;
+      c.strokeStyle = "#E6E0D4";
+      c.beginPath(); c.moveTo(padX, y); c.lineTo(W - padX, y); c.stroke();
+      y += 14;
+
+      c.font = `14px ${fontBase}`;
+      c.fillStyle = "#2C2824";
+      bottomLines.forEach((ln) => { c.fillText(ln, padX, y); y += 21; });
+
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const fname = `주간스케줄-${todayKey}.png`;
+        if (navigator.canShare && navigator.share) {
+          const file = new File([blob], fname, { type: "image/png" });
+          if (navigator.canShare({ files: [file] })) {
+            try {
+              await navigator.share({ files: [file], title: "주간스케줄" });
+              showToast("전체화면 이미지를 저장·공유했어요");
+              return;
+            } catch {}
+          }
+        }
+        triggerDownload(fname, blob, "image/png");
+        showToast("전체화면 이미지를 저장했어요");
+      }, "image/png");
+    } catch {
+      showToast("이미지 생성 중 오류가 났어요");
+    }
+  });
+
   exportJsonBtn.addEventListener("click", () => { triggerDownload(`주간스케줄-백업-${todayKey}.json`, JSON.stringify(collectAllData(), null, 2), "application/json"); showToast("백업 파일을 만들었어요"); });
   exportTxtBtn.addEventListener("click", () => {
     const data = collectAllData();
@@ -2442,8 +3030,11 @@
         if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
         if (Array.isArray(parsed.presets_subs)) { subsItems = parsed.presets_subs; savePreset("presets_subs", subsItems); }
         if (Array.isArray(parsed.presets_events)) { eventItems = parsed.presets_events; savePreset("presets_events", eventItems); }
+        if (Array.isArray(parsed.presets_ddays)) { ddayItems = parsed.presets_ddays; savePreset("presets_ddays", ddayItems); }
+        if (Array.isArray(parsed.layout_config)) { layoutConfig = parsed.layout_config; savePreset("layout_config", layoutConfig); applyLayoutConfig(); }
         if (parsed.month_overrides && typeof parsed.month_overrides === "object") { monthOverrides = parsed.month_overrides; savePreset("month_overrides", monthOverrides); }
         backupModal.classList.remove("open");
+        renderDdays();
         renderPresetTab();
         applyViewMode();
         showToast("백업에서 복원했어요");
@@ -2453,6 +3044,8 @@
     importFileInput.value = "";
   });
 
+  applyLayoutConfig();
+  renderDdays();
   renderPresetTab();
   applyViewMode();
 })();
@@ -2460,8 +3053,15 @@
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    navigator.serviceWorker.getRegistrations().then(function (regs) {
+      regs.forEach(function (r) { r.unregister(); });
+    }).catch(function () {});
   });
+}
+if ("caches" in window) {
+  caches.keys().then(function (keys) {
+    keys.forEach(function (k) { caches.delete(k); });
+  }).catch(function () {});
 }
 </script>
 </body>
