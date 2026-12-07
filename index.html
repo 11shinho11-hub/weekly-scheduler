@@ -2801,8 +2801,6 @@
 
   function buildNotesFormatText() {
     const data = collectAllData();
-    const activeStart = getActiveStartDate();
-    const baseEnd = addDays(activeStart, BASE_DAYS - 1);
     const endDate = addDays(baseEnd, extraWeeks * 7);
     const dates = [];
     for (let d = new Date(activeStart); d <= endDate; d = addDays(d, 1)) dates.push(new Date(d));
@@ -2865,8 +2863,6 @@
   exportPngBtn.addEventListener("click", async () => {
     try {
       const data = collectAllData();
-      const activeStart = getActiveStartDate();
-      const baseEnd = addDays(activeStart, BASE_DAYS - 1);
       const endDate = addDays(baseEnd, extraWeeks * 7);
       const dates = [];
       for (let d = new Date(activeStart); d <= endDate; d = addDays(d, 1)) dates.push(new Date(d));
