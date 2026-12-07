@@ -602,6 +602,40 @@
     display: flex;
     gap: 6px;
     align-items: center;
+    flex-wrap: wrap;
+  }
+  .dow-chips {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .dow-chip {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--ink-muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 7px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .dow-chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+  }
+  .preset-select {
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11.5px;
+    padding: 6px 6px;
+    border-radius: 8px;
+    outline: none;
   }
   .preset-input-num {
     width: 60px;
@@ -1080,6 +1114,26 @@
     return Number(defaultDay);
   }
 
+  function matchesWeekdayItem(date, it) {
+    if (it.mode !== "dow" || !Array.isArray(it.weekdays)) return false;
+    if (!it.weekdays.includes(date.getDay())) return false;
+    const wk = Number(it.week || 0);
+    if (wk === 0) return true;
+    const d = date.getDate();
+    if (wk === 9) {
+      const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      return d + 7 > lastDay;
+    }
+    return Math.ceil(d / 7) === wk;
+  }
+
+  function formatWeekdayLabel(it) {
+    const wkNames = { 0: "매주", 1: "첫째", 2: "둘째", 3: "셋째", 4: "넷째", 9: "마지막" };
+    const order = [1, 2, 3, 4, 5, 6, 0];
+    const days = order.filter((d) => it.weekdays.includes(d)).map((d) => DOW[d]).join("·");
+    return `${wkNames[Number(it.week || 0)] || "매주"} ${days}`;
+  }
+
   function getAutoItemsForDate(date) {
     const y = date.getFullYear();
     const m = date.getMonth() + 1;
@@ -1088,11 +1142,22 @@
     const map = monthOverrides[ymKey];
     const out = [];
     monthlyItems.forEach((it, idx) => {
+      const oKey = `mon:${idx}`;
+      const ov = map ? map[oKey] : undefined;
+
+      if (it.mode === "dow") {
+        if (matchesWeekdayItem(date, it)) {
+          const hidden = ov && Array.isArray(ov.hide) ? ov.hide : [];
+          if (!hidden.includes(d)) {
+            out.push({ kind: "mon", idx, text: it.text, isDow: true, isRange: true, origLabel: formatWeekdayLabel(it), effDay: d, ymKey, overridden: hidden.length > 0 });
+          }
+        }
+        return;
+      }
+
       const startDay = Number(it.day);
       const endDay = it.endDay ? Number(it.endDay) : startDay;
       const isRange = endDay > startDay;
-      const oKey = `mon:${idx}`;
-      const ov = map ? map[oKey] : undefined;
 
       if (isRange) {
         if (Array.isArray(ov)) {
@@ -1153,11 +1218,20 @@
     const [y, m] = item.ymKey.split("-").map(Number);
     overrideTitle.textContent = item.text;
 
-    if (item.isRange) {
+    if (item.isDow) {
+      overrideDesc.textContent = `${y}년 ${m}월 ${item.effDay}일 · ${item.origLabel} 반복`;
+      overrideDaySelect.style.display = "none";
+      overrideSingleActions.style.display = "none";
+      overrideRangeActions.style.display = "flex";
+      overrideKeepOnlyBtn.style.display = "none";
+      overrideRangeFooter.style.display = "flex";
+      overrideRangeResetBtn.style.display = item.overridden ? "inline-flex" : "none";
+    } else if (item.isRange) {
       overrideDesc.textContent = `${y}년 ${m}월 ${item.effDay}일 · 원래 범위 ${item.origDay}~${item.endDay}일`;
       overrideDaySelect.style.display = "none";
       overrideSingleActions.style.display = "none";
       overrideRangeActions.style.display = "flex";
+      overrideKeepOnlyBtn.style.display = "block";
       overrideRangeFooter.style.display = "flex";
       overrideRangeResetBtn.style.display = item.overridden ? "inline-flex" : "none";
     } else {
@@ -1231,20 +1305,27 @@
 
   overrideRemoveDayBtn.addEventListener("click", () => {
     if (!activeOverrideTarget) return;
-    const { kind, idx, origDay, endDay, effDay, ymKey } = activeOverrideTarget;
+    const { kind, idx, origDay, endDay, effDay, ymKey, isDow } = activeOverrideTarget;
     const oKey = `${kind}:${idx}`;
     if (!monthOverrides[ymKey]) monthOverrides[ymKey] = {};
-    const cur = monthOverrides[ymKey][oKey];
-    let arr;
-    if (Array.isArray(cur)) {
-      arr = cur.filter((x) => x !== effDay);
+    if (isDow) {
+      const cur = monthOverrides[ymKey][oKey];
+      const hide = cur && Array.isArray(cur.hide) ? cur.hide.slice() : [];
+      if (!hide.includes(effDay)) hide.push(effDay);
+      monthOverrides[ymKey][oKey] = { hide };
     } else {
-      arr = [];
-      for (let day = origDay; day <= endDay; day++) {
-        if (day !== effDay) arr.push(day);
+      const cur = monthOverrides[ymKey][oKey];
+      let arr;
+      if (Array.isArray(cur)) {
+        arr = cur.filter((x) => x !== effDay);
+      } else {
+        arr = [];
+        for (let day = origDay; day <= endDay; day++) {
+          if (day !== effDay) arr.push(day);
+        }
       }
+      monthOverrides[ymKey][oKey] = arr;
     }
-    monthOverrides[ymKey][oKey] = arr;
     savePreset("month_overrides", monthOverrides);
     closeOverrideModal();
     applyViewMode();
@@ -1746,7 +1827,9 @@
       when.className = "preset-when";
       when.textContent = activePresetTab === "events"
         ? `${it.month}/${it.day}`
-        : (it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`);
+        : it.mode === "dow"
+          ? formatWeekdayLabel(it)
+          : (it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`);
       const txt = document.createElement("span");
       txt.className = "preset-text";
       txt.textContent = it.text;
@@ -1791,34 +1874,81 @@
       presetAddRowEl.appendChild(tIn);
       presetAddRowEl.appendChild(addBtn);
     } else if (activePresetTab === "monthly") {
-      const dIn = document.createElement("input");
-      dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.placeholder = "일"; dIn.className = "preset-input-date";
-      const tilde = document.createElement("span");
-      tilde.textContent = "~"; tilde.style.cssText = "font-size:12px;color:var(--ink-muted);align-self:center;";
-      const eIn = document.createElement("input");
-      eIn.type = "number"; eIn.min = "1"; eIn.max = "31"; eIn.placeholder = "끝"; eIn.className = "preset-input-date";
-      const tIn = document.createElement("input");
-      tIn.type = "text"; tIn.placeholder = "매달 반복 일정"; tIn.className = "preset-input-text";
-      const addBtn = document.createElement("button");
-      addBtn.type = "button"; addBtn.className = "preset-add-btn"; addBtn.textContent = "추가";
-      addBtn.addEventListener("click", () => {
-        const d = parseInt(dIn.value, 10);
-        const ed = eIn.value.trim() ? parseInt(eIn.value, 10) : null;
-        const text = tIn.value.trim();
-        if (!d || d < 1 || d > 31 || !text) { showToast("시작일(1~31)과 내용을 입력하세요"); return; }
-        if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
-        const item = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
-        items.push(item);
-        items.sort((a, b) => b.day - a.day);
-        savePreset(storageKey, items);
-        renderPresetTab();
-        applyViewMode();
+      let monthlyAddMode = "date";
+      const modeSel = document.createElement("select");
+      modeSel.className = "preset-select";
+      modeSel.innerHTML = `<option value="date">날짜</option><option value="dow">요일</option>`;
+
+      const subWrap = document.createElement("div");
+      subWrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1;min-width:0;";
+
+      function renderMonthlyInputs() {
+        subWrap.innerHTML = "";
+        if (monthlyAddMode === "date") {
+          const dIn = document.createElement("input");
+          dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.placeholder = "일"; dIn.className = "preset-input-date";
+          const tilde = document.createElement("span");
+          tilde.textContent = "~"; tilde.style.cssText = "font-size:12px;color:var(--ink-muted);align-self:center;";
+          const eIn = document.createElement("input");
+          eIn.type = "number"; eIn.min = "1"; eIn.max = "31"; eIn.placeholder = "끝"; eIn.className = "preset-input-date";
+          const tIn = document.createElement("input");
+          tIn.type = "text"; tIn.placeholder = "매달 반복 일정"; tIn.className = "preset-input-text";
+          const addBtn = document.createElement("button");
+          addBtn.type = "button"; addBtn.className = "preset-add-btn"; addBtn.textContent = "추가";
+          addBtn.addEventListener("click", () => {
+            const d = parseInt(dIn.value, 10);
+            const ed = eIn.value.trim() ? parseInt(eIn.value, 10) : null;
+            const text = tIn.value.trim();
+            if (!d || d < 1 || d > 31 || !text) { showToast("시작일(1~31)과 내용을 입력하세요"); return; }
+            if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
+            const item = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
+            items.push(item);
+            items.sort((a, b) => (b.day || 0) - (a.day || 0));
+            savePreset(storageKey, items);
+            renderPresetTab();
+            applyViewMode();
+          });
+          subWrap.appendChild(dIn); subWrap.appendChild(tilde); subWrap.appendChild(eIn); subWrap.appendChild(tIn); subWrap.appendChild(addBtn);
+        } else {
+          const wkSel = document.createElement("select");
+          wkSel.className = "preset-select";
+          wkSel.innerHTML = `<option value="0">매주</option><option value="1">첫째 주</option><option value="2">둘째 주</option><option value="3">셋째 주</option><option value="4">넷째 주</option><option value="9">마지막 주</option>`;
+          const chips = document.createElement("div");
+          chips.className = "dow-chips";
+          const selectedDows = new Set();
+          [1, 2, 3, 4, 5, 6, 0].forEach((d) => {
+            const c = document.createElement("button");
+            c.type = "button"; c.className = "dow-chip"; c.textContent = DOW[d];
+            c.addEventListener("click", () => {
+              if (selectedDows.has(d)) selectedDows.delete(d); else selectedDows.add(d);
+              c.classList.toggle("active", selectedDows.has(d));
+            });
+            chips.appendChild(c);
+          });
+          const tIn = document.createElement("input");
+          tIn.type = "text"; tIn.placeholder = "요일 반복 일정"; tIn.className = "preset-input-text";
+          const addBtn = document.createElement("button");
+          addBtn.type = "button"; addBtn.className = "preset-add-btn"; addBtn.textContent = "추가";
+          addBtn.addEventListener("click", () => {
+            const text = tIn.value.trim();
+            if (selectedDows.size === 0 || !text) { showToast("요일과 내용을 입력하세요"); return; }
+            items.push({ mode: "dow", week: Number(wkSel.value), weekdays: Array.from(selectedDows), day: 0, text });
+            items.sort((a, b) => (b.day || 0) - (a.day || 0));
+            savePreset(storageKey, items);
+            renderPresetTab();
+            applyViewMode();
+          });
+          subWrap.appendChild(wkSel); subWrap.appendChild(chips); subWrap.appendChild(tIn); subWrap.appendChild(addBtn);
+        }
+      }
+
+      modeSel.addEventListener("change", () => {
+        monthlyAddMode = modeSel.value;
+        renderMonthlyInputs();
       });
-      presetAddRowEl.appendChild(dIn);
-      presetAddRowEl.appendChild(tilde);
-      presetAddRowEl.appendChild(eIn);
-      presetAddRowEl.appendChild(tIn);
-      presetAddRowEl.appendChild(addBtn);
+      renderMonthlyInputs();
+      presetAddRowEl.appendChild(modeSel);
+      presetAddRowEl.appendChild(subWrap);
     } else {
       const dIn = document.createElement("input");
       dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.placeholder = "일(1~31)"; dIn.className = "preset-input-num";
@@ -1865,15 +1995,34 @@
       tIn.type = "text"; tIn.value = it.text; tIn.className = "preset-input-text"; tIn.id = "peText";
       presetEditFields.appendChild(mIn); presetEditFields.appendChild(dIn); presetEditFields.appendChild(tIn);
     } else if (tab === "monthly") {
-      const dIn = document.createElement("input");
-      dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.value = String(it.day); dIn.className = "preset-input-date"; dIn.id = "peDay";
-      const tilde = document.createElement("span");
-      tilde.textContent = "~"; tilde.style.cssText = "font-size:12px;color:var(--ink-muted);align-self:center;";
-      const eIn = document.createElement("input");
-      eIn.type = "number"; eIn.min = "1"; eIn.max = "31"; eIn.placeholder = "끝"; eIn.value = it.endDay ? String(it.endDay) : ""; eIn.className = "preset-input-date"; eIn.id = "peEndDay";
-      const tIn = document.createElement("input");
-      tIn.type = "text"; tIn.value = it.text; tIn.className = "preset-input-text"; tIn.id = "peText";
-      presetEditFields.appendChild(dIn); presetEditFields.appendChild(tilde); presetEditFields.appendChild(eIn); presetEditFields.appendChild(tIn);
+      if (it.mode === "dow") {
+        const wkSel = document.createElement("select");
+        wkSel.className = "preset-select"; wkSel.id = "peWeek";
+        wkSel.innerHTML = `<option value="0">매주</option><option value="1">첫째 주</option><option value="2">둘째 주</option><option value="3">셋째 주</option><option value="4">넷째 주</option><option value="9">마지막 주</option>`;
+        wkSel.value = String(it.week || 0);
+        const chips = document.createElement("div");
+        chips.className = "dow-chips"; chips.id = "peDows";
+        const selectedDows = new Set(Array.isArray(it.weekdays) ? it.weekdays : []);
+        [1, 2, 3, 4, 5, 6, 0].forEach((d) => {
+          const c = document.createElement("button");
+          c.type = "button"; c.className = "dow-chip" + (selectedDows.has(d) ? " active" : ""); c.textContent = DOW[d]; c.dataset.dow = String(d);
+          c.addEventListener("click", () => c.classList.toggle("active"));
+          chips.appendChild(c);
+        });
+        const tIn = document.createElement("input");
+        tIn.type = "text"; tIn.value = it.text; tIn.className = "preset-input-text"; tIn.id = "peText";
+        presetEditFields.appendChild(wkSel); presetEditFields.appendChild(chips); presetEditFields.appendChild(tIn);
+      } else {
+        const dIn = document.createElement("input");
+        dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.value = String(it.day); dIn.className = "preset-input-date"; dIn.id = "peDay";
+        const tilde = document.createElement("span");
+        tilde.textContent = "~"; tilde.style.cssText = "font-size:12px;color:var(--ink-muted);align-self:center;";
+        const eIn = document.createElement("input");
+        eIn.type = "number"; eIn.min = "1"; eIn.max = "31"; eIn.placeholder = "끝"; eIn.value = it.endDay ? String(it.endDay) : ""; eIn.className = "preset-input-date"; eIn.id = "peEndDay";
+        const tIn = document.createElement("input");
+        tIn.type = "text"; tIn.value = it.text; tIn.className = "preset-input-text"; tIn.id = "peText";
+        presetEditFields.appendChild(dIn); presetEditFields.appendChild(tilde); presetEditFields.appendChild(eIn); presetEditFields.appendChild(tIn);
+      }
     } else {
       const dIn = document.createElement("input");
       dIn.type = "number"; dIn.min = "1"; dIn.max = "31"; dIn.value = String(it.day); dIn.className = "preset-input-num"; dIn.id = "peDay";
@@ -1902,12 +2051,19 @@
       if (!m || m < 1 || m > 12 || !d || d < 1 || d > 31 || !text) { showToast("월·일과 내용을 입력하세요"); return; }
       items[idx] = { month: m, day: d, text };
     } else if (tab === "monthly") {
-      const edRaw = (document.getElementById("peEndDay")?.value || "").trim();
-      const ed = edRaw ? parseInt(edRaw, 10) : null;
-      if (!d || d < 1 || d > 31 || !text) { showToast("시작일(1~31)과 내용을 입력하세요"); return; }
-      if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
-      items[idx] = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
-      items.sort((a, b) => b.day - a.day);
+      if (items[idx] && items[idx].mode === "dow") {
+        const wk = Number(document.getElementById("peWeek")?.value || 0);
+        const dows = Array.from(document.querySelectorAll("#peDows .dow-chip.active")).map((b) => Number(b.dataset.dow));
+        if (dows.length === 0 || !text) { showToast("요일과 내용을 입력하세요"); return; }
+        items[idx] = { mode: "dow", week: wk, weekdays: dows, day: 0, text };
+      } else {
+        const edRaw = (document.getElementById("peEndDay")?.value || "").trim();
+        const ed = edRaw ? parseInt(edRaw, 10) : null;
+        if (!d || d < 1 || d > 31 || !text) { showToast("시작일(1~31)과 내용을 입력하세요"); return; }
+        if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
+        items[idx] = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
+      }
+      items.sort((a, b) => (b.day || 0) - (a.day || 0));
     } else {
       if (!d || d < 1 || d > 31 || !text) { showToast("날짜(1~31)와 내용을 입력하세요"); return; }
       items[idx] = { day: d, text };
