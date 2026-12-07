@@ -1,5 +1,5 @@
-/* 주간스케줄 서비스 워커 — 오프라인에서도 열리도록 기본 파일을 캐시한다. */
-const CACHE = "weekly-scheduler-v4";
+/* 주간스케줄 서비스 워커 — 온라인에서는 항상 최신 버전을 먼저 받고, 오프라인일 때만 캐시를 사용한다. */
+const CACHE = "weekly-scheduler-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -38,18 +38,18 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(CACHE).then((cache) =>
-      cache.match(req, { ignoreSearch: true }).then((cached) => {
-        const network = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone());
-            return res;
-          })
-          .catch(() => {
+      fetch(req, { cache: "no-store" })
+        .then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
+          return res;
+        })
+        .catch(() =>
+          cache.match(req, { ignoreSearch: true }).then((cached) => {
+            if (cached) return cached;
             if (req.mode === "navigate") return cache.match("./index.html");
-            return cached;
-          });
-        return cached || network;
-      })
+            return Response.error();
+          })
+        )
     )
   );
 });
