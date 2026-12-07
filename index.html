@@ -1278,7 +1278,11 @@
   function loadPreset(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
-      return raw !== null ? JSON.parse(raw) : JSON.parse(JSON.stringify(fallback));
+      if (raw === null) return JSON.parse(JSON.stringify(fallback));
+      const parsed = JSON.parse(raw);
+      if (parsed === null || typeof parsed !== typeof fallback) return JSON.parse(JSON.stringify(fallback));
+      if (Array.isArray(fallback) && !Array.isArray(parsed)) return JSON.parse(JSON.stringify(fallback));
+      return parsed;
     } catch {
       return JSON.parse(JSON.stringify(fallback));
     }
@@ -3040,10 +3044,10 @@
     importFileInput.value = "";
   });
 
-  applyLayoutConfig();
-  renderDdays();
-  renderPresetTab();
-  applyViewMode();
+  try { applyLayoutConfig(); } catch (e) { console.error(e); }
+  try { renderDdays(); } catch (e) { console.error(e); }
+  try { renderPresetTab(); } catch (e) { console.error(e); }
+  try { applyViewMode(); } catch (e) { console.error(e); }
 })();
 </script>
 <script>
