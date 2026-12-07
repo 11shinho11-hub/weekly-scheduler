@@ -1476,6 +1476,10 @@
   const hideDayConfirmBtn = document.getElementById("hideDayConfirmBtn");
   let pendingHideDate = null;
 
+  const undoStack = [];
+  const redoStack = [];
+  let lastKnownVals = {};
+
   tempMemoInput.value = localStorage.getItem("temp_memo:" + todayKey) || "";
   lastKnownVals["temp_memo:" + todayKey] = tempMemoInput.value;
   tempMemoInput.addEventListener("input", () => {
@@ -1520,10 +1524,6 @@
   const backupBtn = document.getElementById("backupBtn");
   const undoBtn = document.getElementById("undoBtn");
   const redoBtn = document.getElementById("redoBtn");
-
-  const undoStack = [];
-  const redoStack = [];
-  let lastKnownVals = {};
 
   function updateHistoryButtons() {
     undoBtn.disabled = undoStack.length === 0;
