@@ -284,12 +284,18 @@
   .auto-tag {
     font-size: 11px;
     line-height: 1.25;
-    padding: 0;
-    border-radius: 0;
+    padding: 1px 2px;
+    border-radius: 3px;
     background: transparent;
     color: var(--ink-muted);
     border: none;
     word-break: break-word;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .auto-tag:active {
+    background: var(--surface-sub);
   }
   .auto-tag::before {
     content: "· ";
@@ -301,6 +307,24 @@
   }
   .auto-tag.evt {
     color: var(--today);
+  }
+  .auto-tag.overridden::after {
+    content: " ↪";
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  .override-select {
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface-sub);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 8px 10px;
+    margin-bottom: 14px;
+    outline: none;
   }
 
   /* Past drawer */
@@ -772,6 +796,19 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="overrideModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title" id="overrideTitle">이 달만 날짜 변경</p>
+      <p class="modal-desc" id="overrideDesc"></p>
+      <select class="override-select" id="overrideDaySelect"></select>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="overrideResetBtn" style="margin-right:auto;display:none;">원래대로</button>
+        <button type="button" class="modal-btn" id="overrideCancelBtn">취소</button>
+        <button type="button" class="modal-btn primary" id="overrideSaveBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">변경</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 (function() {
   const DEFAULT_TOP = "";
@@ -950,22 +987,114 @@
   let monthlyItems = loadPreset("presets_monthly", DEFAULT_MONTHLY);
   let subsItems = loadPreset("presets_subs", DEFAULT_SUBS);
   let eventItems = loadPreset("presets_events", DEFAULT_EVENTS);
+  let monthOverrides = loadPreset("month_overrides", {});
+
+  function getEffectiveDayForMonth(kind, idx, defaultDay, ymKey) {
+    const map = monthOverrides[ymKey];
+    const oKey = `${kind}:${idx}`;
+    if (map && map[oKey] !== undefined) return Number(map[oKey]);
+    return Number(defaultDay);
+  }
 
   function getAutoItemsForDate(date) {
-    const d = date.getDate();
+    const y = date.getFullYear();
     const m = date.getMonth() + 1;
+    const d = date.getDate();
+    const ymKey = `${y}-${pad2(m)}`;
     const out = [];
-    monthlyItems.forEach((it) => {
-      if (Number(it.day) === d) out.push({ kind: "mon", text: it.text });
+    monthlyItems.forEach((it, idx) => {
+      const effDay = getEffectiveDayForMonth("mon", idx, it.day, ymKey);
+      if (effDay === d) {
+        out.push({ kind: "mon", idx, text: it.text, origDay: Number(it.day), effDay, ymKey, overridden: effDay !== Number(it.day) });
+      }
     });
-    subsItems.forEach((it) => {
-      if (Number(it.day) === d) out.push({ kind: "sub", text: it.text });
+    subsItems.forEach((it, idx) => {
+      const effDay = getEffectiveDayForMonth("sub", idx, it.day, ymKey);
+      if (effDay === d) {
+        out.push({ kind: "sub", idx, text: it.text, origDay: Number(it.day), effDay, ymKey, overridden: effDay !== Number(it.day) });
+      }
     });
-    eventItems.forEach((it) => {
-      if (Number(it.month) === m && Number(it.day) === d) out.push({ kind: "evt", text: it.text });
+    eventItems.forEach((it, idx) => {
+      if (Number(it.month) === m) {
+        const effDay = getEffectiveDayForMonth("evt", idx, it.day, ymKey);
+        if (effDay === d) {
+          out.push({ kind: "evt", idx, text: it.text, origDay: Number(it.day), effDay, ymKey, overridden: effDay !== Number(it.day) });
+        }
+      }
     });
     return out;
   }
+
+  const overrideModal = document.getElementById("overrideModal");
+  const overrideTitle = document.getElementById("overrideTitle");
+  const overrideDesc = document.getElementById("overrideDesc");
+  const overrideDaySelect = document.getElementById("overrideDaySelect");
+  const overrideResetBtn = document.getElementById("overrideResetBtn");
+  const overrideCancelBtn = document.getElementById("overrideCancelBtn");
+  const overrideSaveBtn = document.getElementById("overrideSaveBtn");
+  let activeOverrideTarget = null;
+
+  function openOverrideModal(item) {
+    activeOverrideTarget = item;
+    const [y, m] = item.ymKey.split("-").map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    overrideTitle.textContent = item.text;
+    overrideDesc.textContent = `${y}년 ${m}월만 날짜 변경 · 원래 지정일 ${item.origDay}일 (하단 설정은 그대로 유지)`;
+    overrideDaySelect.innerHTML = "";
+    for (let day = 1; day <= lastDay; day++) {
+      const dt = new Date(y, m - 1, day);
+      const dow = DOW[dt.getDay()];
+      const hol = isHoliday(dt);
+      const note = hol ? " · 공휴일" : dt.getDay() === 0 || dt.getDay() === 6 ? " · 주말" : "";
+      const opt = document.createElement("option");
+      opt.value = String(day);
+      opt.textContent = `${m}월 ${day}일 (${dow})${note}`;
+      if (day === item.effDay) opt.selected = true;
+      overrideDaySelect.appendChild(opt);
+    }
+    overrideResetBtn.style.display = item.overridden ? "inline-flex" : "none";
+    overrideModal.classList.add("open");
+  }
+
+  overrideCancelBtn.addEventListener("click", () => {
+    overrideModal.classList.remove("open");
+    activeOverrideTarget = null;
+  });
+
+  overrideResetBtn.addEventListener("click", () => {
+    if (!activeOverrideTarget) return;
+    const { kind, idx, ymKey } = activeOverrideTarget;
+    if (monthOverrides[ymKey]) {
+      delete monthOverrides[ymKey][`${kind}:${idx}`];
+      if (Object.keys(monthOverrides[ymKey]).length === 0) delete monthOverrides[ymKey];
+      savePreset("month_overrides", monthOverrides);
+    }
+    overrideModal.classList.remove("open");
+    activeOverrideTarget = null;
+    applyViewMode();
+    showToast("이 달 날짜를 원래대로 돌렸어요");
+  });
+
+  overrideSaveBtn.addEventListener("click", () => {
+    if (!activeOverrideTarget) return;
+    const { kind, idx, origDay, ymKey } = activeOverrideTarget;
+    const newDay = Number(overrideDaySelect.value);
+    const oKey = `${kind}:${idx}`;
+    if (newDay === origDay) {
+      if (monthOverrides[ymKey]) {
+        delete monthOverrides[ymKey][oKey];
+        if (Object.keys(monthOverrides[ymKey]).length === 0) delete monthOverrides[ymKey];
+      }
+    } else {
+      if (!monthOverrides[ymKey]) monthOverrides[ymKey] = {};
+      monthOverrides[ymKey][oKey] = newDay;
+    }
+    savePreset("month_overrides", monthOverrides);
+    overrideModal.classList.remove("open");
+    activeOverrideTarget = null;
+    applyViewMode();
+    showToast(`${ymKey.split("-")[1]}월만 ${newDay}일로 옮겼어요`);
+  });
 
   // History helpers for top/bottom memos
   function getHistory(histKey) {
@@ -1121,8 +1250,9 @@
       tags.className = "auto-tags";
       autos.forEach((a) => {
         const tag = document.createElement("span");
-        tag.className = "auto-tag" + (a.kind === "sub" ? " sub" : a.kind === "evt" ? " evt" : "");
+        tag.className = "auto-tag" + (a.kind === "sub" ? " sub" : a.kind === "evt" ? " evt" : "") + (a.overridden ? " overridden" : "");
         tag.textContent = a.text;
+        tag.addEventListener("click", () => openOverrideModal(a));
         tags.appendChild(tag);
       });
       inputWrap.appendChild(tags);
@@ -1252,8 +1382,9 @@
     calDetailAuto.innerHTML = "";
     getAutoItemsForDate(sDate).forEach((a) => {
       const tag = document.createElement("span");
-      tag.className = "auto-tag" + (a.kind === "sub" ? " sub" : a.kind === "evt" ? " evt" : "");
+      tag.className = "auto-tag" + (a.kind === "sub" ? " sub" : a.kind === "evt" ? " evt" : "") + (a.overridden ? " overridden" : "");
       tag.textContent = a.text;
+      tag.addEventListener("click", () => openOverrideModal(a));
       calDetailAuto.appendChild(tag);
     });
     calDetailInput.value = getDayText(selectedCalKey);
@@ -1487,7 +1618,8 @@
       days,
       presets_monthly: monthlyItems,
       presets_subs: subsItems,
-      presets_events: eventItems
+      presets_events: eventItems,
+      month_overrides: monthOverrides
     };
   }
 
@@ -1557,6 +1689,7 @@
         if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
         if (Array.isArray(parsed.presets_subs)) { subsItems = parsed.presets_subs; savePreset("presets_subs", subsItems); }
         if (Array.isArray(parsed.presets_events)) { eventItems = parsed.presets_events; savePreset("presets_events", eventItems); }
+        if (parsed.month_overrides && typeof parsed.month_overrides === "object") { monthOverrides = parsed.month_overrides; savePreset("month_overrides", monthOverrides); }
         backupModal.classList.remove("open");
         renderPresetTab();
         applyViewMode();

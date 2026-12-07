@@ -1,5 +1,5 @@
 /* 주간스케줄 서비스 워커 — 오프라인에서도 열리도록 기본 파일을 캐시한다. */
-const CACHE = "weekly-scheduler-v3";
+const CACHE = "weekly-scheduler-v4";
 const ASSETS = [
   "./",
   "./index.html",
