@@ -580,6 +580,8 @@
   .layout-footer {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
     padding: 10px 2px 6px;
   }
   .layout-gear-btn {
@@ -1092,6 +1094,7 @@
     </section>
 
     <div class="layout-footer" id="layoutFooter">
+      <button type="button" class="layout-gear-btn" id="quickBackupBtn" title="지금 바로 전체 백업(.json) 저장">💾 백업 저장</button>
       <button type="button" class="layout-gear-btn" id="layoutGearBtn" title="화면 구성 설정">⚙️ 화면 설정</button>
     </div>
   </div>
@@ -1122,6 +1125,17 @@
         <input type="file" id="importFileInput" accept=".json,application/json" hidden>
       </div>
       <div id="histContainer"></div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
+        <p style="font-size:12px;font-weight:700;margin:0 0 4px;color:var(--ink);">☁️ 비공개 GitHub Gist 자동 백업 (하루 1회)</p>
+        <p id="gistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 8px;">토큰을 한 번 넣어두면 하루에 한 번 비공개 Gist 하나를 자동으로 덮어써요.</p>
+        <input type="password" class="override-select" id="gistTokenInput" placeholder="GitHub 토큰 (gist 권한)" autocomplete="off" style="margin-bottom:6px;">
+        <input type="text" class="override-select" id="gistIdInput" placeholder="Gist ID (비워두면 첫 백업 시 자동 생성)" autocomplete="off" style="margin-bottom:8px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="modal-btn" id="gistBackupNowBtn" style="flex:1;min-width:110px;">저장 · 지금 백업</button>
+          <button type="button" class="modal-btn" id="gistRestoreBtn" style="flex:1;min-width:100px;">Gist에서 복원</button>
+          <button type="button" class="modal-btn danger" id="gistDisconnectBtn" style="display:none;">해제</button>
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="button" class="modal-btn" id="backupCloseBtn">닫기</button>
       </div>
@@ -3326,13 +3340,58 @@
     }
   });
 
-  exportJsonBtn.addEventListener("click", () => { triggerDownload(`주간스케줄-백업-${todayKey}.json`, JSON.stringify(collectAllData(), null, 2), "application/json"); showToast("백업 파일을 만들었어요"); });
+  const quickBackupBtn = document.getElementById("quickBackupBtn");
+  if (quickBackupBtn) {
+    quickBackupBtn.addEventListener("click", () => {
+      const curDay = getTodayLocal().key;
+      triggerDownload(`주간스케줄-백업-${curDay}.json`, JSON.stringify(collectAllData(), null, 2), "application/json");
+      showToast("백업 파일을 저장했어요");
+    });
+  }
+
+  function applyBackupObject(parsed) {
+    if (typeof parsed.memo_top === "string") { localStorage.setItem("memo_top", parsed.memo_top); topCtrl.refresh(); }
+    if (typeof parsed.memo_bottom === "string") { localStorage.setItem("memo_bottom", parsed.memo_bottom); bottomCtrl.refresh(); }
+    if (parsed.days && typeof parsed.days === "object") {
+      Object.entries(parsed.days).forEach(([k, v]) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === "string") localStorage.setItem("day:" + k, v);
+      });
+    }
+    if (parsed.day_done && typeof parsed.day_done === "object") {
+      Object.entries(parsed.day_done).forEach(([k, v]) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("day_done:" + k, JSON.stringify(v));
+      });
+    }
+    if (parsed.auto_done && typeof parsed.auto_done === "object") {
+      Object.entries(parsed.auto_done).forEach(([k, v]) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("auto_done:" + k, JSON.stringify(v));
+      });
+    }
+    if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
+    if (Array.isArray(parsed.presets_subs)) { subsItems = parsed.presets_subs; savePreset("presets_subs", subsItems); }
+    if (Array.isArray(parsed.presets_events)) { eventItems = parsed.presets_events; savePreset("presets_events", eventItems); }
+    if (Array.isArray(parsed.presets_ddays)) { ddayItems = parsed.presets_ddays; savePreset("presets_ddays", ddayItems); }
+    if (Array.isArray(parsed.layout_config)) { layoutConfig = parsed.layout_config; savePreset("layout_config", layoutConfig); applyLayoutConfig(); }
+    if (typeof parsed.font_scale === "number" && !isNaN(parsed.font_scale)) { setFontPct(parsed.font_scale * 100); }
+    if (parsed.month_overrides && typeof parsed.month_overrides === "object") { monthOverrides = parsed.month_overrides; savePreset("month_overrides", monthOverrides); }
+    backupModal.classList.remove("open");
+    renderDdays();
+    renderPresetTab();
+    applyViewMode();
+  }
+
+  exportJsonBtn.addEventListener("click", () => {
+    const curDay = getTodayLocal().key;
+    triggerDownload(`주간스케줄-백업-${curDay}.json`, JSON.stringify(collectAllData(), null, 2), "application/json");
+    showToast("백업 파일을 만들었어요");
+  });
   exportTxtBtn.addEventListener("click", () => {
+    const curDay = getTodayLocal().key;
     const data = collectAllData();
     const lines = [data.memo_top, "", "----------------------------------------"];
     Object.keys(data.days).sort().reverse().forEach((k) => { if (data.days[k] !== undefined) lines.push(`${k}: ${data.days[k]}`); });
     lines.push("----------------------------------------", "", data.memo_bottom);
-    triggerDownload(`주간스케줄-${todayKey}.txt`, lines.join("\n"), "text/plain;charset=utf-8");
+    triggerDownload(`주간스케줄-${curDay}.txt`, lines.join("\n"), "text/plain;charset=utf-8");
     showToast("텍스트 파일을 만들었어요");
   });
   importJsonBtn.addEventListener("click", () => importFileInput.click());
@@ -3343,39 +3402,173 @@
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (typeof parsed.memo_top === "string") { localStorage.setItem("memo_top", parsed.memo_top); topCtrl.refresh(); }
-        if (typeof parsed.memo_bottom === "string") { localStorage.setItem("memo_bottom", parsed.memo_bottom); bottomCtrl.refresh(); }
-        if (parsed.days && typeof parsed.days === "object") {
-          Object.entries(parsed.days).forEach(([k, v]) => {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === "string") localStorage.setItem("day:" + k, v);
-          });
-        }
-        if (parsed.day_done && typeof parsed.day_done === "object") {
-          Object.entries(parsed.day_done).forEach(([k, v]) => {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("day_done:" + k, JSON.stringify(v));
-          });
-        }
-        if (parsed.auto_done && typeof parsed.auto_done === "object") {
-          Object.entries(parsed.auto_done).forEach(([k, v]) => {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("auto_done:" + k, JSON.stringify(v));
-          });
-        }
-        if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
-        if (Array.isArray(parsed.presets_subs)) { subsItems = parsed.presets_subs; savePreset("presets_subs", subsItems); }
-        if (Array.isArray(parsed.presets_events)) { eventItems = parsed.presets_events; savePreset("presets_events", eventItems); }
-        if (Array.isArray(parsed.presets_ddays)) { ddayItems = parsed.presets_ddays; savePreset("presets_ddays", ddayItems); }
-        if (Array.isArray(parsed.layout_config)) { layoutConfig = parsed.layout_config; savePreset("layout_config", layoutConfig); applyLayoutConfig(); }
-        if (typeof parsed.font_scale === "number" && !isNaN(parsed.font_scale)) { setFontPct(parsed.font_scale * 100); }
-        if (parsed.month_overrides && typeof parsed.month_overrides === "object") { monthOverrides = parsed.month_overrides; savePreset("month_overrides", monthOverrides); }
-        backupModal.classList.remove("open");
-        renderDdays();
-        renderPresetTab();
-        applyViewMode();
+        applyBackupObject(parsed);
         showToast("백업에서 복원했어요");
       } catch { showToast("올바른 백업 파일이 아니에요"); }
     };
     reader.readAsText(file);
     importFileInput.value = "";
+  });
+
+  // GitHub 비공개 Gist 하루 1회 자동 백업 + 수동 복원
+  const gistStatusText = document.getElementById("gistStatusText");
+  const gistTokenInput = document.getElementById("gistTokenInput");
+  const gistIdInput = document.getElementById("gistIdInput");
+  const gistBackupNowBtn = document.getElementById("gistBackupNowBtn");
+  const gistRestoreBtn = document.getElementById("gistRestoreBtn");
+  const gistDisconnectBtn = document.getElementById("gistDisconnectBtn");
+  let gistBusy = false;
+
+  function refreshGistUi() {
+    if (!gistStatusText) return;
+    const tok = localStorage.getItem("gist_token") || "";
+    const gid = localStorage.getItem("gist_id") || "";
+    const lastD = localStorage.getItem("gist_last_date") || "";
+    const lastT = localStorage.getItem("gist_last_time") || "";
+    if (gistTokenInput && document.activeElement !== gistTokenInput) gistTokenInput.value = tok;
+    if (gistIdInput && document.activeElement !== gistIdInput) gistIdInput.value = gid;
+    if (gistDisconnectBtn) gistDisconnectBtn.style.display = (tok || gid) ? "inline-flex" : "none";
+    if (!tok) {
+      gistStatusText.textContent = "토큰을 한 번 넣어두면 하루에 한 번 비공개 Gist 하나를 자동으로 덮어써요.";
+    } else if (lastD) {
+      gistStatusText.textContent = `연결됨 · 마지막 백업: ${lastD}${lastT ? " " + lastT : ""}`;
+    } else {
+      gistStatusText.textContent = "토큰 저장됨 · 아직 백업 전이에요.";
+    }
+  }
+
+  async function uploadToGist(manual) {
+    if (gistBusy) return;
+    const tok = (gistTokenInput ? gistTokenInput.value.trim() : "") || localStorage.getItem("gist_token") || "";
+    if (!tok) { if (manual) showToast("GitHub 토큰을 먼저 입력해 주세요"); return; }
+    let gid = (gistIdInput ? gistIdInput.value.trim() : "") || localStorage.getItem("gist_id") || "";
+    localStorage.setItem("gist_token", tok);
+    if (gid) localStorage.setItem("gist_id", gid);
+
+    gistBusy = true;
+    try {
+      const payload = {
+        description: "주간스케줄 자동 백업 (비공개)",
+        files: { "weekly-scheduler-backup.json": { content: JSON.stringify(collectAllData(), null, 2) } }
+      };
+      if (!gid) payload.public = false;
+      const url = gid ? `https://api.github.com/gists/${encodeURIComponent(gid)}` : "https://api.github.com/gists";
+      const res = await fetch(url, {
+        method: gid ? "PATCH" : "POST",
+        headers: { "Authorization": `Bearer ${tok}`, "Accept": "application/vnd.github+json", "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data && data.id) {
+        localStorage.setItem("gist_id", data.id);
+        if (gistIdInput) gistIdInput.value = data.id;
+      }
+      const curDay = getTodayLocal().key;
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      localStorage.setItem("gist_last_date", curDay);
+      localStorage.setItem("gist_last_time", timeStr);
+      refreshGistUi();
+      if (manual) showToast("비공개 Gist에 백업했어요");
+    } catch (err) {
+      if (manual) showToast("Gist 백업 실패 · 토큰/권한을 확인해 주세요");
+      console.error("Gist backup failed:", err);
+    } finally {
+      gistBusy = false;
+    }
+  }
+
+  async function restoreFromGist() {
+    if (gistBusy) return;
+    const tok = (gistTokenInput ? gistTokenInput.value.trim() : "") || localStorage.getItem("gist_token") || "";
+    const gid = (gistIdInput ? gistIdInput.value.trim() : "") || localStorage.getItem("gist_id") || "";
+    if (!tok || !gid) { showToast("토큰과 Gist ID를 모두 입력해 주세요"); return; }
+    localStorage.setItem("gist_token", tok);
+    localStorage.setItem("gist_id", gid);
+    gistBusy = true;
+    try {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gid)}`, {
+        headers: { "Authorization": `Bearer ${tok}`, "Accept": "application/vnd.github+json" }
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const fileObj = data && data.files && (data.files["weekly-scheduler-backup.json"] || Object.values(data.files)[0]);
+      if (!fileObj || !fileObj.content) throw new Error("empty");
+      const parsed = JSON.parse(fileObj.content);
+      applyBackupObject(parsed);
+      showToast("Gist에서 복원했어요");
+    } catch (err) {
+      showToast("Gist 복원에 실패했어요");
+      console.error("Gist restore failed:", err);
+    } finally {
+      gistBusy = false;
+    }
+  }
+
+  if (gistBackupNowBtn) gistBackupNowBtn.addEventListener("click", () => uploadToGist(true));
+  if (gistRestoreBtn) gistRestoreBtn.addEventListener("click", () => restoreFromGist());
+  if (gistDisconnectBtn) {
+    gistDisconnectBtn.addEventListener("click", () => {
+      localStorage.removeItem("gist_token");
+      localStorage.removeItem("gist_id");
+      localStorage.removeItem("gist_last_date");
+      localStorage.removeItem("gist_last_time");
+      if (gistTokenInput) gistTokenInput.value = "";
+      if (gistIdInput) gistIdInput.value = "";
+      refreshGistUi();
+      showToast("Gist 연결을 해제했어요");
+    });
+  }
+  backupBtn.addEventListener("click", refreshGistUi);
+
+  function maybeAutoBackupGist() {
+    const tok = localStorage.getItem("gist_token");
+    if (!tok) return;
+    const curDay = getTodayLocal().key;
+    if (localStorage.getItem("gist_last_date") === curDay) return;
+    uploadToGist(false);
+  }
+
+  // 브라우저 내부 IndexedDB 최근 7일 자동 스냅샷 (보조 안전망)
+  function saveLocalSnapshotIfNeeded() {
+    try {
+      if (!window.indexedDB) return;
+      const curDay = getTodayLocal().key;
+      if (localStorage.getItem("idb_snap_date") === curDay) return;
+      const req = indexedDB.open("weekly_scheduler_snapshots", 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("snaps")) db.createObjectStore("snaps", { keyPath: "date" });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("snaps", "readwrite");
+        const store = tx.objectStore("snaps");
+        store.put({ date: curDay, data: collectAllData(), savedAt: Date.now() });
+        const keysReq = store.getAllKeys();
+        keysReq.onsuccess = () => {
+          const keys = (keysReq.result || []).sort();
+          while (keys.length > 7) {
+            const old = keys.shift();
+            if (old) store.delete(old);
+          }
+        };
+        tx.oncomplete = () => {
+          localStorage.setItem("idb_snap_date", curDay);
+          db.close();
+        };
+      };
+    } catch {}
+  }
+
+  setTimeout(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); }, 3000);
+  setInterval(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); }, 10 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      saveLocalSnapshotIfNeeded();
+      maybeAutoBackupGist();
+    }
   });
 
   try { applyFontScale(); } catch (e) { console.error(e); }
