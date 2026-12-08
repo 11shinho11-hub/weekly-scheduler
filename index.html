@@ -1322,6 +1322,8 @@
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   }
+  const today = getTodayLocal();
+  const todayKey = toKey(today);
   function autoResize(el) {
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
@@ -1804,8 +1806,6 @@
   const topCtrl = setupExplicitMemo("topMemo", "topActions", "topSaveBtn", "topCancelBtn", "memo_top", "hist_top", DEFAULT_TOP);
   const bottomCtrl = setupExplicitMemo("bottomMemo", "bottomActions", "bottomSaveBtn", "bottomCancelBtn", "memo_bottom", "hist_bottom", DEFAULT_BOTTOM);
 
-  const today = getTodayLocal();
-  const todayKey = toKey(today);
   const daysUntilSunday = (7 - today.getDay()) % 7;
   const thisSunday = addDays(today, daysUntilSunday);
   const baseEnd = addDays(thisSunday, 21);
