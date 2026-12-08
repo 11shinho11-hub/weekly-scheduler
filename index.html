@@ -3343,7 +3343,7 @@
   const quickBackupBtn = document.getElementById("quickBackupBtn");
   if (quickBackupBtn) {
     quickBackupBtn.addEventListener("click", () => {
-      const curDay = getTodayLocal().key;
+      const curDay = toKey(getTodayLocal());
       triggerDownload(`주간스케줄-백업-${curDay}.json`, JSON.stringify(collectAllData(), null, 2), "application/json");
       showToast("백업 파일을 저장했어요");
     });
@@ -3381,12 +3381,12 @@
   }
 
   exportJsonBtn.addEventListener("click", () => {
-    const curDay = getTodayLocal().key;
+    const curDay = toKey(getTodayLocal());
     triggerDownload(`주간스케줄-백업-${curDay}.json`, JSON.stringify(collectAllData(), null, 2), "application/json");
     showToast("백업 파일을 만들었어요");
   });
   exportTxtBtn.addEventListener("click", () => {
-    const curDay = getTodayLocal().key;
+    const curDay = toKey(getTodayLocal());
     const data = collectAllData();
     const lines = [data.memo_top, "", "----------------------------------------"];
     Object.keys(data.days).sort().reverse().forEach((k) => { if (data.days[k] !== undefined) lines.push(`${k}: ${data.days[k]}`); });
@@ -3464,7 +3464,7 @@
         localStorage.setItem("gist_id", data.id);
         if (gistIdInput) gistIdInput.value = data.id;
       }
-      const curDay = getTodayLocal().key;
+      const curDay = toKey(getTodayLocal());
       const now = new Date();
       const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       localStorage.setItem("gist_last_date", curDay);
@@ -3525,7 +3525,7 @@
   function maybeAutoBackupGist() {
     const tok = localStorage.getItem("gist_token");
     if (!tok) return;
-    const curDay = getTodayLocal().key;
+    const curDay = toKey(getTodayLocal());
     if (localStorage.getItem("gist_last_date") === curDay) return;
     uploadToGist(false);
   }
@@ -3534,7 +3534,7 @@
   function saveLocalSnapshotIfNeeded() {
     try {
       if (!window.indexedDB) return;
-      const curDay = getTodayLocal().key;
+      const curDay = toKey(getTodayLocal());
       if (localStorage.getItem("idb_snap_date") === curDay) return;
       const req = indexedDB.open("weekly_scheduler_snapshots", 1);
       req.onupgradeneeded = () => {
