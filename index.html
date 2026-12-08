@@ -95,7 +95,7 @@
     background: transparent;
     color: var(--ink);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--fs, 1));
     line-height: 1.48;
     resize: none;
     overflow: hidden;
@@ -207,7 +207,7 @@
 
   .month-bar {
     padding: 4px 2px 2px;
-    font-size: 10px;
+    font-size: calc(10px * var(--fs, 1));
     font-weight: 700;
     color: var(--ink-faint);
     letter-spacing: 0.02em;
@@ -215,7 +215,7 @@
 
   .day-row {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: calc(52px * var(--fs, 1)) minmax(0, 1fr);
     align-items: baseline;
     border-bottom: none;
     border-radius: 4px;
@@ -239,7 +239,7 @@
     gap: 2px;
     padding: 2.5px 2px 2.5px 4px;
     font-variant-numeric: tabular-nums;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--fs, 1));
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--ink);
@@ -274,7 +274,7 @@
     background: transparent;
     color: var(--ink);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--fs, 1));
     line-height: 1.38;
     padding: 0;
   }
@@ -298,7 +298,7 @@
 
   .dow {
     display: inline;
-    font-size: 9.5px;
+    font-size: calc(9.5px * var(--fs, 1));
     font-weight: 500;
     color: var(--ink-faint);
     opacity: 0.72;
@@ -317,7 +317,7 @@
     background: transparent;
     color: var(--ink);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--fs, 1));
     line-height: 1.38;
     resize: none;
     overflow: hidden;
@@ -333,7 +333,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 4px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--fs, 1));
     line-height: 1.38;
     color: var(--ink);
     cursor: text;
@@ -385,7 +385,7 @@
   .chk-sep {
     color: var(--ink-faint);
     opacity: 0.55;
-    font-size: 11px;
+    font-size: calc(11px * var(--fs, 1));
     user-select: none;
     -webkit-user-select: none;
   }
@@ -397,7 +397,7 @@
     margin-top: 1px;
   }
   .auto-tag {
-    font-size: 11px;
+    font-size: calc(11px * var(--fs, 1));
     line-height: 1.25;
     padding: 1px 2px;
     border-radius: 3px;
@@ -551,7 +551,7 @@
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 3px 9px;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--fs, 1));
     color: var(--ink-soft);
     cursor: pointer;
     font-family: inherit;
@@ -617,6 +617,56 @@
     cursor: pointer;
   }
   .layout-move-btn:disabled { opacity: 0.3; cursor: default; }
+
+  .font-size-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .font-size-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .font-size-val {
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--today);
+    font-weight: 700;
+  }
+  .font-size-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .font-step-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .font-step-btn:disabled { opacity: 0.35; cursor: default; }
+  .font-range {
+    flex: 1;
+    accent-color: var(--today);
+    height: 4px;
+    cursor: pointer;
+  }
 
   .cal-grid {
     display: grid;
@@ -747,7 +797,7 @@
     padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    font-size: 12px;
+    font-size: calc(12px * var(--fs, 1));
   }
   .preset-item-left {
     display: flex;
@@ -760,7 +810,7 @@
     font-weight: 700;
     color: var(--today);
     white-space: nowrap;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--fs, 1));
   }
   .preset-text {
     color: var(--ink);
@@ -1115,6 +1165,17 @@
       <p class="modal-title">화면 구성 설정</p>
       <p class="modal-desc">각 영역을 보이거나 가리고, 위아래 순서를 바꿀 수 있어요.</p>
       <div class="modal-stack" id="layoutList"></div>
+      <div class="font-size-box">
+        <div class="font-size-head">
+          <span>글자 크기</span>
+          <span class="font-size-val" id="fontSizeVal">100% (기본)</span>
+        </div>
+        <div class="font-size-controls">
+          <button type="button" class="font-step-btn" id="fontDecBtn">−</button>
+          <input type="range" class="font-range" id="fontRangeInput" min="100" max="160" step="1" value="100">
+          <button type="button" class="font-step-btn" id="fontIncBtn">+</button>
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="button" class="modal-btn" id="layoutResetBtn" style="margin-right:auto;">기본 순서</button>
         <button type="button" class="modal-btn primary" id="layoutCloseBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">완료</button>
@@ -2690,6 +2751,7 @@
       presets_events: eventItems,
       presets_ddays: ddayItems,
       layout_config: layoutConfig,
+      font_scale: fontScale,
       month_overrides: monthOverrides
     };
   }
@@ -2703,6 +2765,37 @@
     { id: "presets", label: "반복 · 구독 · 이벤트", visible: true }
   ];
   let layoutConfig = loadPreset("layout_config", DEFAULT_LAYOUT);
+  let fontScale = (() => {
+    const raw = parseFloat(localStorage.getItem("font_scale") || "1");
+    if (isNaN(raw) || raw < 1) return 1;
+    if (raw > 1.6) return 1.6;
+    return Math.round(raw * 100) / 100;
+  })();
+  const fontSizeVal = document.getElementById("fontSizeVal");
+  const fontRangeInput = document.getElementById("fontRangeInput");
+  const fontDecBtn = document.getElementById("fontDecBtn");
+  const fontIncBtn = document.getElementById("fontIncBtn");
+
+  function applyFontScale() {
+    document.documentElement.style.setProperty("--fs", fontScale.toFixed(2));
+    const pct = Math.round(fontScale * 100);
+    if (fontSizeVal) fontSizeVal.textContent = pct === 100 ? "100% (기본)" : `${pct}%`;
+    if (fontRangeInput) fontRangeInput.value = String(pct);
+    if (fontDecBtn) fontDecBtn.disabled = pct <= 100;
+    if (fontIncBtn) fontIncBtn.disabled = pct >= 160;
+    requestAnimationFrame(() => {
+      document.querySelectorAll(".free-textarea, .day-input").forEach((el) => autoResize(el));
+    });
+  }
+  function setFontPct(pct) {
+    const clamped = Math.max(100, Math.min(160, Math.round(pct)));
+    fontScale = clamped / 100;
+    localStorage.setItem("font_scale", fontScale.toFixed(2));
+    applyFontScale();
+  }
+  if (fontRangeInput) fontRangeInput.addEventListener("input", () => setFontPct(Number(fontRangeInput.value)));
+  if (fontDecBtn) fontDecBtn.addEventListener("click", () => setFontPct(Math.round(fontScale * 100) - 1));
+  if (fontIncBtn) fontIncBtn.addEventListener("click", () => setFontPct(Math.round(fontScale * 100) + 1));
   const layoutWrap = document.querySelector(".wrap");
   const layoutFooter = document.getElementById("layoutFooter");
   const layoutGearBtn = document.getElementById("layoutGearBtn");
@@ -2791,6 +2884,7 @@
   layoutResetBtn.addEventListener("click", () => {
     layoutConfig = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
     savePreset("layout_config", layoutConfig);
+    setFontPct(100);
     applyLayoutConfig();
     renderLayoutModal();
   });
@@ -3193,6 +3287,7 @@
         if (Array.isArray(parsed.presets_events)) { eventItems = parsed.presets_events; savePreset("presets_events", eventItems); }
         if (Array.isArray(parsed.presets_ddays)) { ddayItems = parsed.presets_ddays; savePreset("presets_ddays", ddayItems); }
         if (Array.isArray(parsed.layout_config)) { layoutConfig = parsed.layout_config; savePreset("layout_config", layoutConfig); applyLayoutConfig(); }
+        if (typeof parsed.font_scale === "number" && !isNaN(parsed.font_scale)) { setFontPct(parsed.font_scale * 100); }
         if (parsed.month_overrides && typeof parsed.month_overrides === "object") { monthOverrides = parsed.month_overrides; savePreset("month_overrides", monthOverrides); }
         backupModal.classList.remove("open");
         renderDdays();
@@ -3205,6 +3300,7 @@
     importFileInput.value = "";
   });
 
+  try { applyFontScale(); } catch (e) { console.error(e); }
   try { applyLayoutConfig(); } catch (e) { console.error(e); }
   try { renderDdays(); } catch (e) { console.error(e); }
   try { renderPresetTab(); } catch (e) { console.error(e); }
