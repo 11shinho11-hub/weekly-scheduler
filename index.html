@@ -328,6 +328,68 @@
   .day-input::placeholder { color: transparent; }
   .day-row.is-today .day-input::placeholder { color: var(--ink-faint); }
 
+  .day-checklist {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 4px;
+    font-size: 12.5px;
+    line-height: 1.38;
+    color: var(--ink);
+    cursor: text;
+    min-height: 17px;
+  }
+  .chk-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+  }
+  .chk-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    border: 1.3px solid var(--ink-faint);
+    border-radius: 3px;
+    background: transparent;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .chk-item.is-done .chk-box {
+    background: var(--ink-faint);
+    border-color: var(--ink-faint);
+  }
+  .chk-box svg {
+    width: 9px;
+    height: 9px;
+    stroke: var(--bg);
+    stroke-width: 2.5;
+    fill: none;
+    opacity: 0;
+  }
+  .chk-item.is-done .chk-box svg {
+    opacity: 1;
+  }
+  .chk-text {
+    word-break: break-word;
+  }
+  .chk-item.is-done .chk-text {
+    text-decoration: line-through;
+    opacity: 0.42;
+  }
+  .chk-sep {
+    color: var(--ink-faint);
+    opacity: 0.55;
+    font-size: 11px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
   .auto-tags {
     display: flex;
     flex-wrap: wrap;
@@ -1930,6 +1992,87 @@
     if (isToday) textarea.placeholder = "오늘 일정";
     lastKnownVals["day:" + key] = textarea.value;
 
+    const checklist = document.createElement("div");
+    checklist.className = "day-checklist";
+
+    function loadDoneMap() {
+      try {
+        const raw = localStorage.getItem("day_done:" + key);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch { return []; }
+    }
+    function saveDoneMap(arr) {
+      if (!arr || arr.length === 0) localStorage.removeItem("day_done:" + key);
+      else localStorage.setItem("day_done:" + key, JSON.stringify(arr));
+    }
+
+    function renderChecklist() {
+      const val = textarea.value;
+      const parts = val.split("/").map((s) => s.trim()).filter((s) => s !== "");
+      if (parts.length === 0) {
+        checklist.style.display = "none";
+        textarea.style.display = "block";
+        return;
+      }
+      checklist.style.display = "flex";
+      textarea.style.display = "none";
+      checklist.innerHTML = "";
+      const doneList = loadDoneMap();
+      const seenCount = {};
+
+      parts.forEach((part, idx) => {
+        const count = seenCount[part] || 0;
+        seenCount[part] = count + 1;
+        const itemKey = `${part}#${count}`;
+        const isDone = doneList.includes(itemKey);
+
+        const item = document.createElement("span");
+        item.className = "chk-item" + (isDone ? " is-done" : "");
+
+        const box = document.createElement("span");
+        box.className = "chk-box";
+        box.innerHTML = '<svg viewBox="0 0 12 12"><polyline points="2.2,6.2 5,9 9.8,3.2"/></svg>';
+        box.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cur = loadDoneMap();
+          const pos = cur.indexOf(itemKey);
+          if (pos >= 0) cur.splice(pos, 1);
+          else cur.push(itemKey);
+          saveDoneMap(cur);
+          renderChecklist();
+        });
+
+        const txt = document.createElement("span");
+        txt.className = "chk-text";
+        txt.textContent = part;
+
+        item.appendChild(box);
+        item.appendChild(txt);
+        checklist.appendChild(item);
+
+        if (idx < parts.length - 1) {
+          const sep = document.createElement("span");
+          sep.className = "chk-sep";
+          sep.textContent = "/";
+          checklist.appendChild(sep);
+        }
+      });
+    }
+
+    checklist.addEventListener("click", () => {
+      checklist.style.display = "none";
+      textarea.style.display = "block";
+      autoResize(textarea);
+      textarea.focus();
+      const len = textarea.value.length;
+      textarea.setSelectionRange(len, len);
+    });
+
+    textarea.addEventListener("blur", () => {
+      renderChecklist();
+    });
+
     textarea.addEventListener("input", () => {
       const sKey = "day:" + key;
       const prev = lastKnownVals[sKey] !== undefined ? lastKnownVals[sKey] : "";
@@ -1938,7 +2081,9 @@
       autoResize(textarea);
     });
 
+    inputWrap.appendChild(checklist);
     inputWrap.appendChild(textarea);
+    renderChecklist();
 
     const autos = getAutoItemsForDate(date);
     if (autos.length > 0) {
@@ -2522,6 +2667,16 @@
         else if (DEFAULT_DAYS[dk]) days[dk] = "";
       }
     }
+    const day_done = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("day_done:")) {
+        try {
+          const arr = JSON.parse(localStorage.getItem(k) || "[]");
+          if (Array.isArray(arr) && arr.length > 0) day_done[k.slice(9)] = arr;
+        } catch {}
+      }
+    }
     const topSaved = localStorage.getItem("memo_top");
     const bottomSaved = localStorage.getItem("memo_bottom");
     return {
@@ -2529,6 +2684,7 @@
       memo_top: topSaved !== null ? topSaved : DEFAULT_TOP,
       memo_bottom: bottomSaved !== null ? bottomSaved : DEFAULT_BOTTOM,
       days,
+      day_done,
       presets_monthly: monthlyItems,
       presets_subs: subsItems,
       presets_events: eventItems,
@@ -3025,6 +3181,11 @@
         if (parsed.days && typeof parsed.days === "object") {
           Object.entries(parsed.days).forEach(([k, v]) => {
             if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === "string") localStorage.setItem("day:" + k, v);
+          });
+        }
+        if (parsed.day_done && typeof parsed.day_done === "object") {
+          Object.entries(parsed.day_done).forEach(([k, v]) => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("day_done:" + k, JSON.stringify(v));
           });
         }
         if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
