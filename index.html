@@ -1126,8 +1126,8 @@
       </div>
       <div id="histContainer"></div>
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
-        <p style="font-size:12px;font-weight:700;margin:0 0 4px;color:var(--ink);">☁️ 비공개 GitHub Gist 자동 백업 (하루 1회)</p>
-        <p id="gistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 8px;">토큰을 한 번 넣어두면 하루에 한 번 비공개 Gist 하나를 자동으로 덮어써요.</p>
+        <p style="font-size:12px;font-weight:700;margin:0 0 4px;color:var(--ink);">☁️ GitHub Gist 자동 백업 (하루 1회)</p>
+        <p id="gistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 8px;">토큰을 한 번 넣어두면 하루에 한 번 Gist 하나를 자동으로 덮어써요. 목록·검색에는 안 나오지만 주소를 아는 사람은 볼 수 있어요.</p>
         <input type="password" class="override-select" id="gistTokenInput" placeholder="GitHub 토큰 (gist 권한)" autocomplete="off" style="margin-bottom:6px;">
         <input type="text" class="override-select" id="gistIdInput" placeholder="Gist ID (비워두면 첫 백업 시 자동 생성)" autocomplete="off" style="margin-bottom:8px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1440,9 +1440,37 @@
   let ddayItems = loadPreset("presets_ddays", DEFAULT_DDAYS);
   let monthOverrides = loadPreset("month_overrides", {});
 
+  // '이 달만' 변경(month_overrides)은 목록 순번(mon:0, sub:1, evt:2 …)으로 저장된다.
+  // 목록이 다시 정렬되거나 항목이 빠지면 순번이 바뀌므로, 같은 항목을 계속 가리키도록 키를 옮긴다.
+  // before/after: 변경 전후 목록(같은 항목 객체). 삭제된 항목과 가리키는 항목이 없는 키는 버린다.
+  // 저장 형식(키 이름 규칙·값)은 그대로라 기존 백업과 호환된다.
+  function remapOverrides(kind, before, after) {
+    const newIdxOf = before.map((obj) => after.indexOf(obj));
+    let changed = false;
+    Object.keys(monthOverrides).forEach((ymKey) => {
+      const map = monthOverrides[ymKey];
+      if (!map || typeof map !== "object" || Array.isArray(map)) return;
+      const next = {};
+      let monthChanged = false;
+      Object.keys(map).forEach((oKey) => {
+        const hit = /^([a-z]+):(\d+)$/.exec(oKey);
+        if (!hit || hit[1] !== kind) { next[oKey] = map[oKey]; return; }
+        const oldIdx = Number(hit[2]);
+        const newIdx = oldIdx < before.length ? newIdxOf[oldIdx] : -1;
+        if (newIdx !== oldIdx) monthChanged = true;
+        if (newIdx >= 0) next[`${kind}:${newIdx}`] = map[oKey];
+      });
+      if (!monthChanged) return;
+      changed = true;
+      if (Object.keys(next).length === 0) delete monthOverrides[ymKey];
+      else monthOverrides[ymKey] = next;
+    });
+    if (changed) savePreset("month_overrides", monthOverrides);
+  }
+
   // Auto-remove expired one-time events (past dates strictly before todayKey)
   (function pruneExpiredEvents() {
-    const before = eventItems.length;
+    const before = eventItems.slice();
     eventItems = eventItems.filter((it) => {
       if (it.repeat === "once" && it.year) {
         const k = `${it.year}-${pad2(it.month)}-${pad2(it.day)}`;
@@ -1450,7 +1478,10 @@
       }
       return true;
     });
-    if (eventItems.length !== before) savePreset("presets_events", eventItems);
+    if (eventItems.length !== before.length) {
+      savePreset("presets_events", eventItems);
+      remapOverrides("evt", before, eventItems);
+    }
   })();
 
   function resolveEventYear(m, d) {
@@ -2499,6 +2530,7 @@
 
     const items = activePresetTab === "monthly" ? monthlyItems : activePresetTab === "subs" ? subsItems : eventItems;
     const storageKey = activePresetTab === "monthly" ? "presets_monthly" : activePresetTab === "subs" ? "presets_subs" : "presets_events";
+    const kind = activePresetTab === "monthly" ? "mon" : activePresetTab === "subs" ? "sub" : "evt";
 
     items.forEach((it, idx) => {
       const row = document.createElement("div");
@@ -2525,8 +2557,10 @@
       del.className = "preset-del";
       del.textContent = "✕";
       del.addEventListener("click", () => {
+        const before = items.slice();
         items.splice(idx, 1);
         savePreset(storageKey, items);
+        remapOverrides(kind, before, items);
         renderPresetTab();
         applyViewMode();
       });
@@ -2595,9 +2629,11 @@
             if (!d || d < 1 || d > 31 || !text) { showToast("시작일(1~31)과 내용을 입력하세요"); return; }
             if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
             const item = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
+            const before = items.slice();
             items.push(item);
             items.sort((a, b) => (b.day || 0) - (a.day || 0));
             savePreset(storageKey, items);
+            remapOverrides(kind, before, items);
             renderPresetTab();
             applyViewMode();
           });
@@ -2625,9 +2661,11 @@
           addBtn.addEventListener("click", () => {
             const text = tIn.value.trim();
             if (selectedDows.size === 0 || !text) { showToast("요일과 내용을 입력하세요"); return; }
+            const before = items.slice();
             items.push({ mode: "dow", week: Number(wkSel.value), weekdays: Array.from(selectedDows), day: 0, text });
             items.sort((a, b) => (b.day || 0) - (a.day || 0));
             savePreset(storageKey, items);
+            remapOverrides(kind, before, items);
             renderPresetTab();
             applyViewMode();
           });
@@ -2652,9 +2690,11 @@
       addBtn.addEventListener("click", () => {
         const d = parseInt(dIn.value, 10), text = tIn.value.trim();
         if (!d || d < 1 || d > 31 || !text) { showToast("날짜(1~31)와 내용을 입력하세요"); return; }
+        const before = items.slice();
         items.push({ day: d, text });
         items.sort((a, b) => b.day - a.day);
         savePreset(storageKey, items);
+        remapOverrides(kind, before, items);
         renderPresetTab();
         applyViewMode();
       });
@@ -2742,6 +2782,7 @@
     const storageKey = tab === "monthly" ? "presets_monthly" : tab === "subs" ? "presets_subs" : "presets_events";
     const text = (document.getElementById("peText")?.value || "").trim();
     const d = parseInt(document.getElementById("peDay")?.value || "", 10);
+    const before = items.slice();
 
     if (tab === "events") {
       const m = parseInt(document.getElementById("peMonth")?.value || "", 10);
@@ -2750,6 +2791,7 @@
       items[idx] = rep === "once"
         ? { year: resolveEventYear(m, d), month: m, day: d, repeat: "once", text }
         : { month: m, day: d, repeat: "yearly", text };
+      before[idx] = items[idx];
     } else if (tab === "monthly") {
       if (items[idx] && items[idx].mode === "dow") {
         const wk = Number(document.getElementById("peWeek")?.value || 0);
@@ -2763,14 +2805,17 @@
         if (ed !== null && (isNaN(ed) || ed < d || ed > 31)) { showToast("끝일은 시작일 이후(1~31)로 입력하세요"); return; }
         items[idx] = ed && ed > d ? { day: d, endDay: ed, text } : { day: d, text };
       }
+      before[idx] = items[idx];
       items.sort((a, b) => (b.day || 0) - (a.day || 0));
     } else {
       if (!d || d < 1 || d > 31 || !text) { showToast("날짜(1~31)와 내용을 입력하세요"); return; }
       items[idx] = { day: d, text };
+      before[idx] = items[idx];
       items.sort((a, b) => b.day - a.day);
     }
 
     savePreset(storageKey, items);
+    remapOverrides(tab === "monthly" ? "mon" : tab === "subs" ? "sub" : "evt", before, items);
     presetEditModal.classList.remove("open");
     activePresetEdit = null;
     renderPresetTab();
@@ -3410,7 +3455,7 @@
     importFileInput.value = "";
   });
 
-  // GitHub 비공개 Gist 하루 1회 자동 백업 + 수동 복원
+  // GitHub Gist(secret: 목록·검색에 안 나오지만 주소를 알면 누구나 열람 가능) 하루 1회 자동 백업 + 수동 복원
   const gistStatusText = document.getElementById("gistStatusText");
   const gistTokenInput = document.getElementById("gistTokenInput");
   const gistIdInput = document.getElementById("gistIdInput");
@@ -3429,7 +3474,7 @@
     if (gistIdInput && document.activeElement !== gistIdInput) gistIdInput.value = gid;
     if (gistDisconnectBtn) gistDisconnectBtn.style.display = (tok || gid) ? "inline-flex" : "none";
     if (!tok) {
-      gistStatusText.textContent = "토큰을 한 번 넣어두면 하루에 한 번 비공개 Gist 하나를 자동으로 덮어써요.";
+      gistStatusText.textContent = "토큰을 한 번 넣어두면 하루에 한 번 Gist 하나를 자동으로 덮어써요. 목록·검색에는 안 나오지만 주소를 아는 사람은 볼 수 있어요.";
     } else if (lastD) {
       gistStatusText.textContent = `연결됨 · 마지막 백업: ${lastD}${lastT ? " " + lastT : ""}`;
     } else {
@@ -3448,7 +3493,7 @@
     gistBusy = true;
     try {
       const payload = {
-        description: "주간스케줄 자동 백업 (비공개)",
+        description: "주간스케줄 자동 백업",
         files: { "weekly-scheduler-backup.json": { content: JSON.stringify(collectAllData(), null, 2) } }
       };
       if (!gid) payload.public = false;
@@ -3470,7 +3515,7 @@
       localStorage.setItem("gist_last_date", curDay);
       localStorage.setItem("gist_last_time", timeStr);
       refreshGistUi();
-      if (manual) showToast("비공개 Gist에 백업했어요");
+      if (manual) showToast("Gist에 백업했어요");
     } catch (err) {
       if (manual) showToast("Gist 백업 실패 · 토큰/권한을 확인해 주세요");
       console.error("Gist backup failed:", err);
@@ -3562,14 +3607,37 @@
     } catch {}
   }
 
+  // today/todayKey는 앱을 열 때 한 번만 계산된다. 홈 화면 앱이 백그라운드에 있다가 날짜가 바뀐 뒤
+  // 다시 보이면 새로고침해서 '오늘'·디데이·오늘 가리기를 새 날짜로 다시 계산한다.
+  // 저장 안 한 위·아래 메모가 있거나 모달이 열려 있으면(타이머일 때는 입력 중이어도) 다음 기회로 미룬다.
+  function reloadIfDateChanged(fromTimer) {
+    try {
+      if (toKey(getTodayLocal()) === todayKey) return false;
+      if (document.querySelector(".memo-actions.dirty, .modal-backdrop.open")) return false;
+      const ae = document.activeElement;
+      if (fromTimer && ae && (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT")) return false;
+      location.reload();
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+  }
+
   setTimeout(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); }, 3000);
-  setInterval(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); }, 10 * 60 * 1000);
+  setInterval(() => {
+    if (document.visibilityState === "visible" && reloadIfDateChanged(true)) return;
+    saveLocalSnapshotIfNeeded();
+    maybeAutoBackupGist();
+  }, 10 * 60 * 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
+      if (reloadIfDateChanged(false)) return;
       saveLocalSnapshotIfNeeded();
       maybeAutoBackupGist();
     }
   });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) reloadIfDateChanged(false); });
 
   try { applyFontScale(); } catch (e) { console.error(e); }
   try { applyLayoutConfig(); } catch (e) { console.error(e); }
