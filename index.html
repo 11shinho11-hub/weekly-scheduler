@@ -397,6 +397,10 @@
     margin-top: 1px;
   }
   .auto-tag {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 3px;
     font-size: calc(11px * var(--fs, 1));
     line-height: 1.25;
     padding: 1px 2px;
@@ -2150,10 +2154,72 @@
     if (autos.length > 0) {
       const tags = document.createElement("div");
       tags.className = "auto-tags";
+
+      function loadAutoDone() {
+        try {
+          const raw = localStorage.getItem("auto_done:" + key);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch { return []; }
+      }
+      function saveAutoDone(arr) {
+        if (!arr || arr.length === 0) localStorage.removeItem("auto_done:" + key);
+        else localStorage.setItem("auto_done:" + key, JSON.stringify(arr));
+      }
+
       autos.forEach((a) => {
         const tag = document.createElement("span");
         tag.className = "auto-tag" + (a.kind === "sub" ? " sub" : a.kind === "evt" ? " evt" : "") + (a.overridden ? " overridden" : "");
-        tag.textContent = a.text;
+
+        function renderTagParts() {
+          tag.innerHTML = "";
+          const parts = String(a.text || "").split("/").map((s) => s.trim()).filter((s) => s !== "");
+          if (parts.length === 0) {
+            tag.textContent = a.text;
+            return;
+          }
+          const doneList = loadAutoDone();
+          const seenCount = {};
+          parts.forEach((part, idx) => {
+            const count = seenCount[part] || 0;
+            seenCount[part] = count + 1;
+            const itemKey = `${a.oKey || a.kind}:${part}#${count}`;
+            const isDone = doneList.includes(itemKey);
+
+            const item = document.createElement("span");
+            item.className = "chk-item" + (isDone ? " is-done" : "");
+
+            const box = document.createElement("span");
+            box.className = "chk-box";
+            box.innerHTML = '<svg viewBox="0 0 12 12"><polyline points="2.2,6.2 5,9 9.8,3.2"/></svg>';
+            box.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const cur = loadAutoDone();
+              const pos = cur.indexOf(itemKey);
+              if (pos >= 0) cur.splice(pos, 1);
+              else cur.push(itemKey);
+              saveAutoDone(cur);
+              renderTagParts();
+            });
+
+            const txt = document.createElement("span");
+            txt.className = "chk-text";
+            txt.textContent = part;
+
+            item.appendChild(box);
+            item.appendChild(txt);
+            tag.appendChild(item);
+
+            if (idx < parts.length - 1) {
+              const sep = document.createElement("span");
+              sep.className = "chk-sep";
+              sep.textContent = "/";
+              tag.appendChild(sep);
+            }
+          });
+        }
+
+        renderTagParts();
         tag.addEventListener("click", () => openOverrideModal(a));
         tags.appendChild(tag);
       });
@@ -2729,12 +2795,18 @@
       }
     }
     const day_done = {};
+    const auto_done = {};
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.startsWith("day_done:")) {
         try {
           const arr = JSON.parse(localStorage.getItem(k) || "[]");
           if (Array.isArray(arr) && arr.length > 0) day_done[k.slice(9)] = arr;
+        } catch {}
+      } else if (k && k.startsWith("auto_done:")) {
+        try {
+          const arr = JSON.parse(localStorage.getItem(k) || "[]");
+          if (Array.isArray(arr) && arr.length > 0) auto_done[k.slice(10)] = arr;
         } catch {}
       }
     }
@@ -2746,6 +2818,7 @@
       memo_bottom: bottomSaved !== null ? bottomSaved : DEFAULT_BOTTOM,
       days,
       day_done,
+      auto_done,
       presets_monthly: monthlyItems,
       presets_subs: subsItems,
       presets_events: eventItems,
@@ -3280,6 +3353,11 @@
         if (parsed.day_done && typeof parsed.day_done === "object") {
           Object.entries(parsed.day_done).forEach(([k, v]) => {
             if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("day_done:" + k, JSON.stringify(v));
+          });
+        }
+        if (parsed.auto_done && typeof parsed.auto_done === "object") {
+          Object.entries(parsed.auto_done).forEach(([k, v]) => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(v)) localStorage.setItem("auto_done:" + k, JSON.stringify(v));
           });
         }
         if (Array.isArray(parsed.presets_monthly)) { monthlyItems = parsed.presets_monthly; savePreset("presets_monthly", monthlyItems); }
