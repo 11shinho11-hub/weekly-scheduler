@@ -1032,7 +1032,6 @@
           <button type="button" class="chip-btn" id="viewBtn">달력</button>
           <button type="button" class="chip-btn" id="sortBtn">미래가 위</button>
           <button type="button" class="chip-btn" id="addWeekBtn">+1주</button>
-          <button type="button" class="chip-btn" id="backupBtn">백업</button>
           <button type="button" class="chip-btn" id="undoBtn" title="뒤로가기(실행취소)" disabled>↶</button>
           <button type="button" class="chip-btn" id="redoBtn" title="앞으로가기(다시실행)" disabled>↷</button>
         </div>
@@ -1093,7 +1092,7 @@
     </section>
 
     <div class="layout-footer" id="layoutFooter">
-      <button type="button" class="layout-gear-btn" id="quickBackupBtn" title="지금 바로 전체 백업(.json) 저장">💾 백업 저장</button>
+      <button type="button" class="layout-gear-btn" id="backupBtn" title="백업·복원">💾 백업</button>
       <button type="button" class="layout-gear-btn" id="refreshBtn" title="새로고침">↻ 새로고침</button>
       <button type="button" class="layout-gear-btn" id="layoutGearBtn" title="화면 구성 설정">⚙️ 화면 설정</button>
     </div>
@@ -1172,7 +1171,7 @@
       <div class="modal-actions" id="overrideRangeFooter" style="display:none;">
         <button type="button" class="modal-btn" id="overrideRangeResetBtn" style="margin-right:auto;display:none;">원래대로</button>
         <button type="button" class="modal-btn" id="overrideRangeCancelBtn">취소</button>
-        <button type="button" class="modal-btn primary" id="overrideRangeSaveTextBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">내용 저장</button>
+        <button type="button" class="modal-btn primary" id="overrideRangeSaveTextBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">이 달 내용 저장</button>
       </div>
     </div>
   </div>
@@ -1466,12 +1465,12 @@
       const next = {};
       let monthChanged = false;
       Object.keys(map).forEach((oKey) => {
-        const hit = /^([a-z]+):(\d+)$/.exec(oKey);
+        const hit = /^([a-z]+):(\d+)(:text)?$/.exec(oKey); // "종류:순번" 또는 이 달만 내용 "종류:순번:text"
         if (!hit || hit[1] !== kind) { next[oKey] = map[oKey]; return; }
         const oldIdx = Number(hit[2]);
         const newIdx = oldIdx < before.length ? newIdxOf[oldIdx] : -1;
         if (newIdx !== oldIdx) monthChanged = true;
-        if (newIdx >= 0) next[`${kind}:${newIdx}`] = map[oKey];
+        if (newIdx >= 0) next[`${kind}:${newIdx}${hit[3] || ""}`] = map[oKey];
       });
       if (!monthChanged) return;
       changed = true;
@@ -1590,6 +1589,16 @@
         }
       }
     });
+    // 위 일정·달력에서 고친 '이 달만' 내용(month_overrides의 "종류:순번:text")이 있으면 그 달에는 그 내용을 보여 준다.
+    // 아래 반복·구독·이벤트 목록의 원래 내용(baseText)은 그대로 둔다.
+    out.forEach((o) => {
+      o.baseText = o.text;
+      const t = map ? map[`${o.kind}:${o.idx}:text`] : undefined;
+      if (typeof t === "string" && t.trim()) {
+        o.text = t;
+        o.overridden = true;
+      }
+    });
     return out;
   }
 
@@ -1658,6 +1667,7 @@
         out.push({ kind: "evt", idx, text: it.text, ymKey, oKey, day: d });
       }
     });
+    out.forEach((o) => { const t = map[`${o.oKey}:text`]; if (typeof t === "string" && t.trim()) o.text = t; }); // 이 달만 바꾼 내용으로 표시
     return out;
   }
 
@@ -1697,20 +1707,18 @@
 
   restoreHiddenCloseBtn.addEventListener("click", () => restoreHiddenModal.classList.remove("open"));
 
+  // 위 일정·달력에서 고친 내용은 그 달에만 적용한다(month_overrides에 "종류:순번:text"로 저장).
+  // 아래 반복·구독·이벤트 목록의 원래 내용은 바꾸지 않는다. 원래 내용과 같게 고치면 이 달 변경을 지운다.
   function saveEditedAutoText(item, newText) {
     const trimmed = newText.trim();
     if (!trimmed || trimmed === item.text) return false;
-    if (item.kind === "mon" && monthlyItems[item.idx]) {
-      monthlyItems[item.idx].text = trimmed;
-      savePreset("presets_monthly", monthlyItems);
-    } else if (item.kind === "sub" && subsItems[item.idx]) {
-      subsItems[item.idx].text = trimmed;
-      savePreset("presets_subs", subsItems);
-    } else if (item.kind === "evt" && eventItems[item.idx]) {
-      eventItems[item.idx].text = trimmed;
-      savePreset("presets_events", eventItems);
-    }
-    renderPresetTab();
+    const tKey = `${item.kind}:${item.idx}:text`;
+    const base = item.baseText !== undefined ? item.baseText : item.text;
+    if (!monthOverrides[item.ymKey]) monthOverrides[item.ymKey] = {};
+    if (trimmed === base) delete monthOverrides[item.ymKey][tKey];
+    else monthOverrides[item.ymKey][tKey] = trimmed;
+    if (Object.keys(monthOverrides[item.ymKey]).length === 0) delete monthOverrides[item.ymKey];
+    savePreset("month_overrides", monthOverrides);
     return true;
   }
 
@@ -1770,6 +1778,7 @@
     const { kind, idx, ymKey } = activeOverrideTarget;
     if (monthOverrides[ymKey]) {
       delete monthOverrides[ymKey][`${kind}:${idx}`];
+      delete monthOverrides[ymKey][`${kind}:${idx}:text`];
       if (Object.keys(monthOverrides[ymKey]).length === 0) delete monthOverrides[ymKey];
       savePreset("month_overrides", monthOverrides);
     }
@@ -1840,7 +1849,7 @@
     closeOverrideModal();
     if (changed) {
       applyViewMode();
-      showToast("내용을 수정했어요");
+      showToast("이 달만 내용을 바꿨어요");
     }
   });
 
@@ -1864,7 +1873,7 @@
     closeOverrideModal();
     applyViewMode();
     if (dayChanged) showToast(`${ymKey.split("-")[1]}월만 ${newDay}일로 옮겼어요`);
-    else if (textChanged) showToast("내용을 수정했어요");
+    else if (textChanged) showToast("이 달만 내용을 바꿨어요");
   });
 
   // History helpers for top/bottom memos
@@ -3441,15 +3450,6 @@
     }
   });
 
-  const quickBackupBtn = document.getElementById("quickBackupBtn");
-  if (quickBackupBtn) {
-    quickBackupBtn.addEventListener("click", () => {
-      const curDay = toKey(getTodayLocal());
-      triggerDownload(`주간스케줄-백업-${curDay}.json`, JSON.stringify(collectAllData(), null, 2), "application/json");
-      showToast("백업 파일을 저장했어요");
-    });
-  }
-
   function applyBackupObject(parsed) {
     if (typeof parsed.memo_top === "string") { localStorage.setItem("memo_top", parsed.memo_top); topCtrl.refresh(); }
     if (typeof parsed.memo_bottom === "string") { localStorage.setItem("memo_bottom", parsed.memo_bottom); bottomCtrl.refresh(); }
@@ -3696,7 +3696,7 @@
       else if (last) repoStatusText.textContent = `연결됨 · 마지막 백업 ${last}`;
       else repoStatusText.textContent = "토큰 저장됨 · 아직 백업 전이에요.";
     }
-    if (quickBackupBtn) quickBackupBtn.textContent = tok && err ? "💾 백업 저장 ⚠️" : "💾 백업 저장";
+    if (backupBtn) backupBtn.textContent = tok && err ? "💾 백업 ⚠️" : "💾 백업";
   }
   function setRepoError(msg) {
     if (msg) localStorage.setItem("repo_backup_error", msg);
