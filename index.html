@@ -1115,7 +1115,7 @@
   <div class="modal-backdrop" id="backupModal" role="dialog" aria-modal="true">
     <div class="modal-box">
       <p class="modal-title">백업 · 저장 이력</p>
-      <p class="modal-desc">모든 일정과 위·아래 메모는 자동 동기화되며, 파일로 따로 저장하거나 복원할 수 있어요.</p>
+      <p class="modal-desc">모든 일정과 위·아래 메모는 이 기기에 자동 저장돼요. 파일로 따로 저장하거나 복원할 수도 있어요.</p>
       <div class="modal-stack">
         <button type="button" class="modal-btn" id="exportPngBtn">전체화면 이미지 저장 (PNG)</button>
         <button type="button" class="modal-btn" id="exportNotesBtn">메모장 양식으로 복사 · 보내기</button>
@@ -1125,6 +1125,17 @@
         <input type="file" id="importFileInput" accept=".json,application/json" hidden>
       </div>
       <div id="histContainer"></div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
+        <p style="font-size:12px;font-weight:700;margin:0 0 4px;color:var(--ink);">🔒 비공개 저장소 자동 백업</p>
+        <p id="repoStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 8px;">본인만 볼 수 있는 GitHub 비공개 저장소에 자동으로 백업해요. 내용이 바뀌면 앱을 열거나 닫을 때 올라가고, 날짜별 기록이 남아요.</p>
+        <input type="text" class="override-select" id="repoNameInput" placeholder="저장소 (아이디/저장소이름)" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:6px;">
+        <input type="password" class="override-select" id="repoTokenInput" placeholder="저장소 전용 토큰 (Contents 읽기·쓰기)" autocomplete="off" style="margin-bottom:8px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="modal-btn" id="repoBackupNowBtn" style="flex:1;min-width:110px;">저장 · 지금 백업</button>
+          <button type="button" class="modal-btn" id="repoRestoreBtn" style="flex:1;min-width:100px;">저장소에서 복원</button>
+          <button type="button" class="modal-btn danger" id="repoDisconnectBtn" style="display:none;">해제</button>
+        </div>
+      </div>
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
         <p style="font-size:12px;font-weight:700;margin:0 0 4px;color:var(--ink);">☁️ GitHub Gist 자동 백업 (하루 1회)</p>
         <p id="gistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 8px;">토큰을 한 번 넣어두면 하루에 한 번 Gist 하나를 자동으로 덮어써요. 목록·검색에는 안 나오지만 주소를 아는 사람은 볼 수 있어요.</p>
@@ -1873,15 +1884,36 @@
     localStorage.setItem(histKey, JSON.stringify(list));
   }
 
+  // 위·아래 메모: 입력하는 대로 이 기기에 자동 저장(0.5초 뒤). 고치기 시작한 시점의 내용을 기억했다가,
+  // 다 고치면(입력칸을 벗어남·앱이 가려짐·'저장' 누름) 그 이전 내용을 저장 이력에 남긴다.
+  // '되돌리기'는 이번에 고치기 시작하기 전 내용으로 돌린다.
   function setupExplicitMemo(textareaId, actionsId, saveBtnId, cancelBtnId, storageKey, histKey, fallback) {
     const el = document.getElementById(textareaId);
     const actions = document.getElementById(actionsId);
     const saveBtn = document.getElementById(saveBtnId);
     const cancelBtn = document.getElementById(cancelBtnId);
+    let sessionStart = null; // 이번에 고치기 시작하기 전 내용 (null이면 고치는 중 아님)
+    let saveTimer = null;
+    let finishTimer = null;
 
     function currentSaved() {
       const s = localStorage.getItem(storageKey);
       return s !== null ? s : fallback;
+    }
+    function writeNow() {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (sessionStart !== null) localStorage.setItem(storageKey, el.value);
+    }
+    function cancelFinish() {
+      if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
+    }
+    function finishSession() {
+      cancelFinish();
+      if (sessionStart === null) return;
+      writeNow();
+      if (sessionStart !== el.value) pushHistory(histKey, sessionStart);
+      sessionStart = null;
+      actions.classList.remove("dirty");
     }
 
     el.value = currentSaved();
@@ -1889,34 +1921,52 @@
 
     el.addEventListener("input", () => {
       autoResize(el);
-      actions.classList.toggle("dirty", el.value !== currentSaved());
+      if (sessionStart === null) sessionStart = currentSaved();
+      actions.classList.toggle("dirty", el.value !== sessionStart);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(writeNow, 500);
     });
+    // 입력칸을 벗어나면 0.3초 뒤 마무리 (바로 아래 '저장'·'되돌리기'를 누르는 경우를 기다림)
+    el.addEventListener("blur", () => { cancelFinish(); finishTimer = setTimeout(finishSession, 300); });
+    el.addEventListener("focus", cancelFinish);
 
     cancelBtn.addEventListener("click", () => {
-      el.value = currentSaved();
+      cancelFinish();
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (sessionStart !== null) {
+        el.value = sessionStart;
+        localStorage.setItem(storageKey, sessionStart);
+      }
+      sessionStart = null;
       autoResize(el);
       actions.classList.remove("dirty");
     });
 
     saveBtn.addEventListener("click", () => {
-      const prev = currentSaved();
-      if (prev !== el.value) pushHistory(histKey, prev);
-      localStorage.setItem(storageKey, el.value);
-      actions.classList.remove("dirty");
+      finishSession();
       showToast("저장했어요");
     });
 
     return {
       refresh: () => {
+        cancelFinish();
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        sessionStart = null;
         el.value = currentSaved();
         autoResize(el);
         actions.classList.remove("dirty");
-      }
+      },
+      flush: finishSession
     };
   }
 
   const topCtrl = setupExplicitMemo("topMemo", "topActions", "topSaveBtn", "topCancelBtn", "memo_top", "hist_top", DEFAULT_TOP);
   const bottomCtrl = setupExplicitMemo("bottomMemo", "bottomActions", "bottomSaveBtn", "bottomCancelBtn", "memo_bottom", "hist_bottom", DEFAULT_BOTTOM);
+  // 고치던 메모를 바로 저장하고 이력에 남긴다(앱이 가려질 때·새로고침 전·백업 전)
+  function flushMemos() {
+    try { topCtrl.flush(); } catch (e) { console.error(e); }
+    try { bottomCtrl.flush(); } catch (e) { console.error(e); }
+  }
 
   const daysUntilSunday = (7 - today.getDay()) % 7;
   const thisSunday = addDays(today, daysUntilSunday);
@@ -3142,7 +3192,7 @@
 
   function renderHistoryInModal() {
     histContainer.innerHTML = "";
-    function buildHistGroup(title, list, storageKey, ctrl) {
+    function buildHistGroup(title, list, storageKey, histKey, ctrl) {
       if (!list.length) return;
       const hTitle = document.createElement("div");
       hTitle.className = "hist-section-title"; hTitle.textContent = title;
@@ -3153,6 +3203,9 @@
         const timeSpan = document.createElement("span"); timeSpan.textContent = item.t;
         const restoreBtn = document.createElement("button"); restoreBtn.type = "button"; restoreBtn.className = "hist-restore"; restoreBtn.textContent = "이 버전 불러오기";
         restoreBtn.addEventListener("click", () => {
+          ctrl.flush();
+          const cur = localStorage.getItem(storageKey);
+          if (cur !== null && cur !== item.text) pushHistory(histKey, cur); // 지금 내용도 이력에 남겨 둠
           localStorage.setItem(storageKey, item.text);
           ctrl.refresh();
           backupModal.classList.remove("open");
@@ -3164,8 +3217,8 @@
         histContainer.appendChild(box);
       });
     }
-    buildHistGroup("위 메모 이전 저장 기록", getHistory("hist_top"), "memo_top", topCtrl);
-    buildHistGroup("아래 메모 이전 저장 기록", getHistory("hist_bottom"), "memo_bottom", bottomCtrl);
+    buildHistGroup("위 메모 이전 저장 기록", getHistory("hist_top"), "memo_top", "hist_top", topCtrl);
+    buildHistGroup("아래 메모 이전 저장 기록", getHistory("hist_bottom"), "memo_bottom", "hist_bottom", bottomCtrl);
   }
 
   const refreshBtn = document.getElementById("refreshBtn");
@@ -3578,6 +3631,184 @@
     uploadToGist(false);
   }
 
+  // 비공개 GitHub 저장소 자동 백업: 사용자가 만든 비공개 저장소의 weekly-scheduler-backup.json 하나를 덮어쓴다.
+  // 커밋마다 GitHub에 날짜별 기록이 남는다. 토큰은 이 기기 localStorage에만 두고 백업 내용에는 넣지 않는다.
+  // 내용이 바뀌었을 때만, 최소 2분 간격으로 앱을 열 때·닫을 때·10분마다 올린다. 실패하면 화면에 ⚠️로 알린다.
+  const REPO_FILE = "weekly-scheduler-backup.json";
+  const REPO_DEFAULT = "11shinho11-hub/weekly-scheduler-backup";
+  const repoStatusText = document.getElementById("repoStatusText");
+  const repoNameInput = document.getElementById("repoNameInput");
+  const repoTokenInput = document.getElementById("repoTokenInput");
+  const repoBackupNowBtn = document.getElementById("repoBackupNowBtn");
+  const repoRestoreBtn = document.getElementById("repoRestoreBtn");
+  const repoDisconnectBtn = document.getElementById("repoDisconnectBtn");
+  let repoBusy = false;
+  let repoLastTry = 0;
+  let repoRestoreArmedAt = 0;
+
+  function hashText(s) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function dataSignature(data) {
+    const copy = Object.assign({}, data);
+    delete copy.exported_at;
+    return hashText(JSON.stringify(copy));
+  }
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function repoFileUrl(repo) {
+    return `https://api.github.com/repos/${repo.split("/").map(encodeURIComponent).join("/")}/contents/${REPO_FILE}`;
+  }
+  function repoHeaders(tok, raw) {
+    return { "Authorization": `Bearer ${tok}`, "Accept": raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" };
+  }
+  function explainRepoError(status) {
+    if (status === 401) return "토큰이 맞지 않거나 만료됐어요. 새 토큰을 넣어 주세요";
+    if (status === 403) return "토큰 권한이 부족해요 (Contents 읽기·쓰기 필요)";
+    if (status === 404) return "저장소를 찾지 못했어요 (이름과 토큰의 저장소 선택 확인)";
+    if (status === 409 || status === 422) return "저장소 상태가 맞지 않아 실패했어요. 잠시 뒤 다시 시도해요";
+    return "인터넷 연결이나 GitHub 상태 때문에 실패했어요. 다음에 다시 시도해요";
+  }
+  function refreshRepoUi() {
+    const repo = localStorage.getItem("repo_backup_repo") || "";
+    const tok = localStorage.getItem("repo_backup_token") || "";
+    const last = localStorage.getItem("repo_backup_last") || "";
+    const err = localStorage.getItem("repo_backup_error") || "";
+    if (repoNameInput && document.activeElement !== repoNameInput) repoNameInput.value = repo || REPO_DEFAULT;
+    if (repoTokenInput && document.activeElement !== repoTokenInput) repoTokenInput.value = tok;
+    if (repoDisconnectBtn) repoDisconnectBtn.style.display = tok ? "inline-flex" : "none";
+    if (repoStatusText) {
+      repoStatusText.style.color = tok && err ? "var(--sunday)" : "";
+      if (!tok) repoStatusText.textContent = "본인만 볼 수 있는 GitHub 비공개 저장소에 자동으로 백업해요. 내용이 바뀌면 앱을 열거나 닫을 때 올라가고, 날짜별 기록이 남아요.";
+      else if (err) repoStatusText.textContent = `⚠️ 자동 백업 실패: ${err}${last ? ` · 마지막 성공 ${last}` : ""}`;
+      else if (last) repoStatusText.textContent = `연결됨 · 마지막 백업 ${last}`;
+      else repoStatusText.textContent = "토큰 저장됨 · 아직 백업 전이에요.";
+    }
+    if (quickBackupBtn) quickBackupBtn.textContent = tok && err ? "💾 백업 저장 ⚠️" : "💾 백업 저장";
+  }
+  function setRepoError(msg) {
+    if (msg) localStorage.setItem("repo_backup_error", msg);
+    else localStorage.removeItem("repo_backup_error");
+    refreshRepoUi();
+  }
+
+  async function uploadToRepo(manual) {
+    if (repoBusy) return false;
+    const repo = manual ? ((repoNameInput && repoNameInput.value.trim()) || REPO_DEFAULT) : (localStorage.getItem("repo_backup_repo") || "");
+    const tok = manual ? ((repoTokenInput && repoTokenInput.value.trim()) || localStorage.getItem("repo_backup_token") || "") : (localStorage.getItem("repo_backup_token") || "");
+    if (!repo || !tok) { if (manual) showToast("저장소 이름과 토큰을 넣어 주세요"); return false; }
+    if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo)) { if (manual) showToast("저장소는 '아이디/저장소이름' 형식으로 적어 주세요"); return false; }
+    if (manual) {
+      localStorage.setItem("repo_backup_repo", repo);
+      localStorage.setItem("repo_backup_token", tok);
+    }
+    flushMemos();
+    const data = collectAllData();
+    const sig = dataSignature(data);
+    repoBusy = true;
+    repoLastTry = Date.now();
+    try {
+      const url = repoFileUrl(repo);
+      let sha = null;
+      const head = await fetch(url, { headers: repoHeaders(tok, false), cache: "no-store" });
+      if (head.status === 200) {
+        const meta = await head.json();
+        sha = meta && meta.sha ? meta.sha : null;
+      } else if (head.status !== 404) {
+        throw { status: head.status };
+      }
+      const now = new Date();
+      const stamp = `${toKey(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      const body = { message: `자동 백업 ${stamp}`, content: utf8ToBase64(JSON.stringify(data, null, 2)) };
+      if (sha) body.sha = sha;
+      const res = await fetch(url, {
+        method: "PUT",
+        headers: Object.assign(repoHeaders(tok, false), { "Content-Type": "application/json" }),
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw { status: res.status };
+      localStorage.setItem("repo_backup_sig", sig);
+      localStorage.setItem("repo_backup_last", stamp);
+      setRepoError("");
+      if (manual) showToast("비공개 저장소에 백업했어요");
+      return true;
+    } catch (err) {
+      const msg = explainRepoError(err && err.status);
+      setRepoError(msg);
+      if (manual) showToast("백업 실패 · " + msg);
+      console.error("Repo backup failed:", err);
+      return false;
+    } finally {
+      repoBusy = false;
+    }
+  }
+
+  async function restoreFromRepo() {
+    if (repoBusy) return;
+    const repo = (repoNameInput && repoNameInput.value.trim()) || localStorage.getItem("repo_backup_repo") || REPO_DEFAULT;
+    const tok = (repoTokenInput && repoTokenInput.value.trim()) || localStorage.getItem("repo_backup_token") || "";
+    if (!tok) { showToast("토큰을 먼저 넣어 주세요"); return; }
+    // 지금 데이터를 덮어쓰므로 4초 안에 한 번 더 눌러야 복원
+    if (Date.now() - repoRestoreArmedAt > 4000) {
+      repoRestoreArmedAt = Date.now();
+      repoRestoreBtn.textContent = "한 번 더 누르면 복원";
+      setTimeout(() => { if (Date.now() - repoRestoreArmedAt >= 4000) repoRestoreBtn.textContent = "저장소에서 복원"; }, 4100);
+      return;
+    }
+    repoRestoreArmedAt = 0;
+    repoRestoreBtn.textContent = "저장소에서 복원";
+    repoBusy = true;
+    try {
+      const res = await fetch(repoFileUrl(repo), { headers: repoHeaders(tok, true), cache: "no-store" });
+      if (!res.ok) throw { status: res.status };
+      const parsed = JSON.parse(await res.text());
+      if (!parsed || typeof parsed !== "object") throw new Error("empty");
+      localStorage.setItem("repo_backup_repo", repo);
+      localStorage.setItem("repo_backup_token", tok);
+      applyBackupObject(parsed);
+      localStorage.setItem("repo_backup_sig", dataSignature(collectAllData()));
+      setRepoError("");
+      showToast("저장소에서 복원했어요");
+    } catch (err) {
+      showToast("복원 실패 · " + (err && err.status ? explainRepoError(err.status) : "백업 내용을 읽지 못했어요"));
+      console.error("Repo restore failed:", err);
+    } finally {
+      repoBusy = false;
+    }
+  }
+
+  function maybeAutoBackupRepo() {
+    if (!localStorage.getItem("repo_backup_token") || !localStorage.getItem("repo_backup_repo")) return;
+    if (repoBusy || Date.now() - repoLastTry < 2 * 60 * 1000) return;
+    flushMemos();
+    if (dataSignature(collectAllData()) === localStorage.getItem("repo_backup_sig")) return;
+    uploadToRepo(false);
+  }
+
+  if (repoBackupNowBtn) repoBackupNowBtn.addEventListener("click", () => uploadToRepo(true));
+  if (repoRestoreBtn) repoRestoreBtn.addEventListener("click", () => restoreFromRepo());
+  if (repoDisconnectBtn) {
+    repoDisconnectBtn.addEventListener("click", () => {
+      ["repo_backup_token", "repo_backup_repo", "repo_backup_last", "repo_backup_error", "repo_backup_sig"].forEach((k) => localStorage.removeItem(k));
+      if (repoTokenInput) repoTokenInput.value = "";
+      refreshRepoUi();
+      showToast("자동 백업 연결을 해제했어요");
+    });
+  }
+  backupBtn.addEventListener("click", refreshRepoUi);
+
   // 브라우저 내부 IndexedDB 최근 7일 자동 스냅샷 (보조 안전망)
   function saveLocalSnapshotIfNeeded() {
     try {
@@ -3612,13 +3843,14 @@
 
   // today/todayKey는 앱을 열 때 한 번만 계산된다. 홈 화면 앱이 백그라운드에 있다가 날짜가 바뀐 뒤
   // 다시 보이면 새로고침해서 '오늘'·디데이·오늘 가리기를 새 날짜로 다시 계산한다.
-  // 저장 안 한 위·아래 메모가 있거나 모달이 열려 있으면(타이머일 때는 입력 중이어도) 다음 기회로 미룬다.
+  // 모달이 열려 있으면(타이머일 때는 입력 중이어도) 다음 기회로 미룬다. 고치던 메모는 새로고침 전에 저장한다.
   function reloadIfDateChanged(fromTimer) {
     try {
       if (toKey(getTodayLocal()) === todayKey) return false;
-      if (document.querySelector(".memo-actions.dirty, .modal-backdrop.open")) return false;
+      if (document.querySelector(".modal-backdrop.open")) return false;
       const ae = document.activeElement;
       if (fromTimer && ae && (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT")) return false;
+      flushMemos();
       location.reload();
       return true;
     } catch (e) {
@@ -3627,21 +3859,28 @@
     }
   }
 
-  setTimeout(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); }, 3000);
+  setTimeout(() => { saveLocalSnapshotIfNeeded(); maybeAutoBackupGist(); maybeAutoBackupRepo(); }, 3000);
   setInterval(() => {
     if (document.visibilityState === "visible" && reloadIfDateChanged(true)) return;
     saveLocalSnapshotIfNeeded();
     maybeAutoBackupGist();
+    maybeAutoBackupRepo();
   }, 10 * 60 * 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       if (reloadIfDateChanged(false)) return;
       saveLocalSnapshotIfNeeded();
       maybeAutoBackupGist();
+      maybeAutoBackupRepo();
+    } else {
+      flushMemos();
+      maybeAutoBackupRepo();
     }
   });
   window.addEventListener("pageshow", (e) => { if (e.persisted) reloadIfDateChanged(false); });
+  window.addEventListener("pagehide", flushMemos);
 
+  try { refreshRepoUi(); } catch (e) { console.error(e); }
   try { applyFontScale(); } catch (e) { console.error(e); }
   try { applyLayoutConfig(); } catch (e) { console.error(e); }
   try { renderDdays(); } catch (e) { console.error(e); }
