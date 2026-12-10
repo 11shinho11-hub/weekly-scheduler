@@ -1100,16 +1100,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true">
-    <div class="modal-box">
-      <p class="modal-title">적힌 일정이 있어요</p>
-      <p class="modal-desc" id="modalDesc">해당 주의 일정까지 함께 삭제할까요?</p>
-      <div class="modal-actions">
-        <button type="button" class="modal-btn" id="modalCancelBtn">취소</button>
-        <button type="button" class="modal-btn danger" id="modalConfirmBtn">삭제</button>
-      </div>
-    </div>
-  </div>
 
   <div class="modal-backdrop" id="backupModal" role="dialog" aria-modal="true">
     <div class="modal-box">
@@ -2517,46 +2507,21 @@
   });
 
   // Long-press on +1주
-  const confirmModal = document.getElementById("confirmModal");
-  const modalDesc = document.getElementById("modalDesc");
-  const modalCancelBtn = document.getElementById("modalCancelBtn");
-  const modalConfirmBtn = document.getElementById("modalConfirmBtn");
-  let pendingDeleteKeys = null;
-
-  function removeExtraWeek(keysToClear) {
-    if (keysToClear) {
-      keysToClear.forEach((k) => {
-        if (DEFAULT_DAYS[k]) localStorage.setItem("day:" + k, "");
-        else localStorage.removeItem("day:" + k);
-      });
-    }
-    extraWeeks = Math.max(0, extraWeeks - 1);
-    localStorage.setItem("extra_weeks", String(extraWeeks));
-    renderSchedule();
-    showToast("1주 줄였어요");
-  }
-
+  // +1주 길게 눌러 1주 줄이기: 화면에서만 접고, 그 주에 적어 둔 일정은 지우지 않는다.
+  // (저장된 채로 남아 있다가 그 날짜가 다시 목록 범위에 들어오면 나오고, 달력에서는 언제든 보인다)
   function tryRemoveExtraWeek() {
     if (extraWeeks <= 0) { showToast("기본 한 달(4주)이에요"); return; }
     const weekEnd = addDays(baseEnd, extraWeeks * 7);
     const weekStart = addDays(weekEnd, -6);
-    const keys = [];
     let hasContent = false;
     for (let d = new Date(weekStart); d <= weekEnd; d = addDays(d, 1)) {
-      const k = toKey(d);
-      keys.push(k);
-      if (getDayText(k).trim() !== "") hasContent = true;
+      if (getDayText(toKey(d)).trim() !== "") { hasContent = true; break; }
     }
-    if (!hasContent) removeExtraWeek(null);
-    else {
-      pendingDeleteKeys = keys;
-      modalDesc.textContent = `${weekStart.getMonth()+1}/${weekStart.getDate()}~${weekEnd.getMonth()+1}/${weekEnd.getDate()}에 적힌 일정이 있어요. 정말 삭제할까요?`;
-      confirmModal.classList.add("open");
-    }
+    extraWeeks = Math.max(0, extraWeeks - 1);
+    localStorage.setItem("extra_weeks", String(extraWeeks));
+    renderSchedule();
+    showToast(hasContent ? "1주 줄였어요 · 적어 둔 일정은 그대로 있어요" : "1주 줄였어요");
   }
-
-  modalCancelBtn.addEventListener("click", () => { pendingDeleteKeys = null; confirmModal.classList.remove("open"); });
-  modalConfirmBtn.addEventListener("click", () => { const keys = pendingDeleteKeys; pendingDeleteKeys = null; confirmModal.classList.remove("open"); removeExtraWeek(keys); });
 
   let pressTimer = null, suppressNextClick = false;
   addWeekBtn.addEventListener("pointerdown", () => {
