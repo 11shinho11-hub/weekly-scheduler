@@ -1105,6 +1105,7 @@
     <div class="modal-box">
       <p class="modal-title">백업 · 저장 이력</p>
       <p class="modal-desc">모든 일정과 위·아래 메모는 이 기기에 자동 저장돼요. 파일로 따로 저장하거나 복원할 수도 있어요.</p>
+      <p id="persistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 10px;">🛡️ 저장공간 보호: 확인 중…</p>
       <div class="modal-stack">
         <button type="button" class="modal-btn" id="exportPngBtn">전체화면 이미지 저장 (PNG)</button>
         <button type="button" class="modal-btn" id="exportNotesBtn">메모장 양식으로 복사 · 보내기</button>
@@ -3851,6 +3852,27 @@
   try { renderDdays(); } catch (e) { console.error(e); }
   try { renderPresetTab(); } catch (e) { console.error(e); }
   try { applyViewMode(); } catch (e) { console.error(e); }
+
+  // 폰 저장공간이 부족해도 이 앱 데이터는 자동 정리 대상에서 빼 달라고 요청한다(사파리는 묻지 않고 사용 이력을 보고 허락·거절).
+  // 허락 전이면 열 때마다 다시 요청하고, 결과는 백업 창 맨 위 '🛡️ 저장공간 보호' 줄에 보여 준다. 실패해도 앱 동작에는 영향 없음.
+  const persistStatusText = document.getElementById("persistStatusText");
+  function showPersistStatus(state) {
+    if (!persistStatusText) return;
+    persistStatusText.textContent =
+      state === true ? "🛡️ 저장공간 보호: 켜짐 · 폰 공간이 부족해도 이 앱 데이터는 자동으로 지우지 않아요"
+      : state === false ? "🛡️ 저장공간 보호: 아직 허락 안 됨 · 자주 쓰면 iOS가 허락할 수 있어요(자동 백업으로 대비 중)"
+      : state === "unsupported" ? "🛡️ 저장공간 보호: 이 기기에서는 지원하지 않아요(자동 백업으로 대비 중)"
+      : "🛡️ 저장공간 보호: 확인하지 못했어요(자동 백업으로 대비 중)";
+  }
+  try {
+    const st = navigator.storage;
+    if (st && typeof st.persisted === "function" && typeof st.persist === "function") {
+      st.persisted()
+        .then((already) => (already ? true : st.persist()))
+        .then((ok) => showPersistStatus(ok === true))
+        .catch(() => showPersistStatus("error"));
+    } else showPersistStatus("unsupported");
+  } catch (e) { showPersistStatus("error"); }
 })();
 </script>
 <script>
