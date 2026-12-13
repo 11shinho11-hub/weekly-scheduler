@@ -2026,6 +2026,21 @@
     undoDoneModal.classList.remove("open");
     if (confirmed && fn) fn();
   }
+  // 작은 글꼴에서 체크 박스를 조금 빗나가게 눌러도 체크로 인식한다(화면 모양은 그대로).
+  // 누른 곳에서 가장 가까운 박스가 왼쪽(점·구분선 쪽) 10px, 오른쪽(글자 쪽) 5px, 위아래 8px 안에 있으면
+  // 그 박스를 누른 것으로 보고 입력창·수정 창은 열지 않는다. 글자 쪽을 좁게 둬서 "L"처럼 짧은 일정도 글자를 눌러 고칠 수 있다.
+  function findNearChkBox(container, x, y) {
+    let best = null, bestD = Infinity;
+    container.querySelectorAll(".chk-box").forEach((b) => {
+      const r = b.getBoundingClientRect();
+      const dxL = r.left - x, dxR = x - r.right;
+      const dy = Math.max(r.top - y, 0, y - r.bottom);
+      if (dxL > 10 || dxR > 5 || dy > 8) return;
+      const dx = Math.max(dxL, 0, dxR);
+      if (dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = b; }
+    });
+    return best;
+  }
   document.getElementById("undoDoneCancelBtn").addEventListener("click", () => closeUndoDone(false));
   document.getElementById("undoDoneOkBtn").addEventListener("click", () => closeUndoDone(true));
   undoDoneModal.addEventListener("click", (e) => { if (e.target === undoDoneModal) closeUndoDone(false); });
@@ -2255,7 +2270,9 @@
       });
     }
 
-    checklist.addEventListener("click", () => {
+    checklist.addEventListener("click", (e) => {
+      const near = findNearChkBox(checklist, e.clientX, e.clientY);
+      if (near) { near.click(); return; } // 박스 근처를 누른 건 입력창 대신 체크로
       checklist.style.display = "none";
       textarea.style.display = "block";
       autoResize(textarea);
@@ -2352,7 +2369,11 @@
         }
 
         renderTagParts();
-        tag.addEventListener("click", () => openOverrideModal(a));
+        tag.addEventListener("click", (e) => {
+          const near = findNearChkBox(tag, e.clientX, e.clientY);
+          if (near) { near.click(); return; } // 박스 근처를 누른 건 수정 창 대신 체크로
+          openOverrideModal(a);
+        });
         tags.appendChild(tag);
       });
       inputWrap.appendChild(tags);
