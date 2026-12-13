@@ -1253,6 +1253,17 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="undoDoneModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p class="modal-title">일정 완료 취소?</p>
+      <p class="modal-desc" id="undoDoneDesc"></p>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="undoDoneCancelBtn">아니요</button>
+        <button type="button" class="modal-btn primary" id="undoDoneOkBtn" style="background:var(--accent);color:var(--bg);border-color:var(--accent);">완료 취소</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 (function() {
   const DEFAULT_TOP = "";
@@ -1998,6 +2009,26 @@
   const hideDayModal = document.getElementById("hideDayModal");
   const hideDayTitle = document.getElementById("hideDayTitle");
   const hideDayDesc = document.getElementById("hideDayDesc");
+
+  // 체크된 일정을 다시 누르면 바로 풀지 않고 "일정 완료 취소?" 창으로 한 번 확인한다(잘못 눌러 풀리는 것 방지).
+  // '아니요'나 창 바깥을 누르면 체크된 채로 둔다. 체크할 때는 묻지 않는다.
+  const undoDoneModal = document.getElementById("undoDoneModal");
+  const undoDoneDesc = document.getElementById("undoDoneDesc");
+  let pendingUndoDone = null;
+  function askUndoDone(text, onConfirm) {
+    pendingUndoDone = onConfirm;
+    undoDoneDesc.textContent = `‘${text}’ 완료 표시를 풀어요.`;
+    undoDoneModal.classList.add("open");
+  }
+  function closeUndoDone(confirmed) {
+    const fn = pendingUndoDone;
+    pendingUndoDone = null;
+    undoDoneModal.classList.remove("open");
+    if (confirmed && fn) fn();
+  }
+  document.getElementById("undoDoneCancelBtn").addEventListener("click", () => closeUndoDone(false));
+  document.getElementById("undoDoneOkBtn").addEventListener("click", () => closeUndoDone(true));
+  undoDoneModal.addEventListener("click", (e) => { if (e.target === undoDoneModal) closeUndoDone(false); });
   const hideDayCancelBtn = document.getElementById("hideDayCancelBtn");
   const hideDayConfirmBtn = document.getElementById("hideDayConfirmBtn");
   let pendingHideDate = null;
@@ -2198,11 +2229,13 @@
         box.addEventListener("click", (e) => {
           e.stopPropagation();
           const cur = loadDoneMap();
-          const pos = cur.indexOf(itemKey);
-          if (pos >= 0) cur.splice(pos, 1);
-          else cur.push(itemKey);
-          saveDoneMap(cur);
-          renderChecklist();
+          if (!cur.includes(itemKey)) { cur.push(itemKey); saveDoneMap(cur); renderChecklist(); return; }
+          askUndoDone(part, () => { // 완료된 걸 풀 때만 한 번 확인
+            const now = loadDoneMap();
+            const pos = now.indexOf(itemKey);
+            if (pos >= 0) { now.splice(pos, 1); saveDoneMap(now); }
+            renderChecklist();
+          });
         });
 
         const txt = document.createElement("span");
@@ -2292,11 +2325,13 @@
             box.addEventListener("click", (e) => {
               e.stopPropagation();
               const cur = loadAutoDone();
-              const pos = cur.indexOf(itemKey);
-              if (pos >= 0) cur.splice(pos, 1);
-              else cur.push(itemKey);
-              saveAutoDone(cur);
-              renderTagParts();
+              if (!cur.includes(itemKey)) { cur.push(itemKey); saveAutoDone(cur); renderTagParts(); return; }
+              askUndoDone(part, () => { // 완료된 걸 풀 때만 한 번 확인
+                const now = loadAutoDone();
+                const pos = now.indexOf(itemKey);
+                if (pos >= 0) { now.splice(pos, 1); saveAutoDone(now); }
+                renderTagParts();
+              });
             });
 
             const txt = document.createElement("span");
