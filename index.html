@@ -482,6 +482,19 @@
     display: flex;
     flex-direction: column;
   }
+  /* 이벤트 목록의 '지난 이벤트' 토글(지난 기록 토글과 같은 모양, 목록 칸처럼 둥글게) */
+  .preset-past {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .preset-past-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 0 6px 6px;
+    opacity: 0.85;
+  }
 
   /* Calendar view */
   .cal-wrap {
@@ -1482,26 +1495,21 @@
     if (changed) savePreset("month_overrides", monthOverrides);
   }
 
-  // Auto-remove expired one-time events (past dates strictly before todayKey)
-  (function pruneExpiredEvents() {
-    const before = eventItems.slice();
-    eventItems = eventItems.filter((it) => {
-      if (it.repeat === "once" && it.year) {
-        const k = `${it.year}-${pad2(it.month)}-${pad2(it.day)}`;
-        return k >= todayKey;
-      }
-      return true;
-    });
-    if (eventItems.length !== before.length) {
-      savePreset("presets_events", eventItems);
-      remapOverrides("evt", before, eventItems);
-    }
-  })();
+  // 날짜가 지난 1회 이벤트는 지우지 않고 남겨 둔다(아래 이벤트 목록의 '지난 이벤트' 토글에 연도와 함께 보관, 직접 삭제 가능).
 
   function resolveEventYear(m, d) {
     const curY = today.getFullYear();
     const k = `${curY}-${pad2(m)}-${pad2(d)}`;
     return k < todayKey ? curY + 1 : curY;
+  }
+
+  // 이벤트 날짜 키: 1회는 저장된 연도의 그 날, 매년(또는 연도 없는 1회)은 오늘부터 가장 가까운 그 날
+  function eventDateKey(it) {
+    const y = it.repeat === "once" && it.year ? Number(it.year) : resolveEventYear(Number(it.month), Number(it.day));
+    return `${y}-${pad2(it.month)}-${pad2(it.day)}`;
+  }
+  function isPastEvent(it) {
+    return it.repeat === "once" && !!it.year && eventDateKey(it) < todayKey;
   }
 
   function getEffectiveDayForMonth(kind, idx, defaultDay, ymKey) {
@@ -2603,6 +2611,7 @@
 
   // 3-tab Preset Settings (매달 반복 / 구독 / 이벤트)
   let activePresetTab = "monthly";
+  let eventPastOpen = false; // '지난 이벤트' 토글(앱을 열 때마다 접힌 채로 시작)
   const presetTabs = document.querySelectorAll(".preset-tab");
   const presetListEl = document.getElementById("presetList");
   const presetAddRowEl = document.getElementById("presetAddRow");
@@ -2616,7 +2625,7 @@
     const storageKey = activePresetTab === "monthly" ? "presets_monthly" : activePresetTab === "subs" ? "presets_subs" : "presets_events";
     const kind = activePresetTab === "monthly" ? "mon" : activePresetTab === "subs" ? "sub" : "evt";
 
-    items.forEach((it, idx) => {
+    const makeRow = (it, idx) => {
       const row = document.createElement("div");
       row.className = "preset-item";
       const left = document.createElement("div");
@@ -2626,7 +2635,7 @@
       const when = document.createElement("span");
       when.className = "preset-when";
       when.textContent = activePresetTab === "events"
-        ? (it.repeat === "once" ? `${it.month}/${it.day} · 1회` : `매년 ${it.month}/${it.day}`)
+        ? (it.repeat === "once" ? `${it.year ? String(it.year).slice(2) + "년 " : ""}${it.month}/${it.day} · 1회` : `매년 ${it.month}/${it.day}`)
         : it.mode === "dow"
           ? formatWeekdayLabel(it)
           : (it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`);
@@ -2651,8 +2660,41 @@
 
       row.appendChild(left);
       row.appendChild(del);
-      presetListEl.appendChild(row);
-    });
+      return row;
+    };
+
+    // 이벤트는 날짜순(매달 반복처럼 늦은 날짜가 위)으로 보여 주고, 날짜가 지난 1회 이벤트는 아래 '지난 이벤트' 토글로 모은다.
+    // 화면 순서만 바꾸고 저장 순서·순번은 그대로라 이 달만 변경 등은 영향 없음.
+    let order = items.map((it, idx) => ({ it, idx }));
+    let pastOrder = [];
+    if (activePresetTab === "events") {
+      const desc = (a, b) => { const ka = eventDateKey(a.it), kb = eventDateKey(b.it); return ka < kb ? 1 : ka > kb ? -1 : a.idx - b.idx; };
+      pastOrder = order.filter((o) => isPastEvent(o.it)).sort(desc);
+      order = order.filter((o) => !isPastEvent(o.it)).sort(desc);
+    }
+    order.forEach(({ it, idx }) => presetListEl.appendChild(makeRow(it, idx)));
+    if (pastOrder.length) {
+      const bar = document.createElement("div");
+      bar.className = "past-bar preset-past";
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "past-toggle";
+      head.id = "eventPastToggle";
+      const lab = document.createElement("span");
+      lab.textContent = `지난 이벤트 ${pastOrder.length}개`;
+      const arrow = document.createElement("span");
+      arrow.textContent = eventPastOpen ? "▴" : "▾";
+      head.append(lab, arrow);
+      head.addEventListener("click", () => { eventPastOpen = !eventPastOpen; renderPresetTab(); });
+      bar.appendChild(head);
+      if (eventPastOpen) {
+        const list = document.createElement("div");
+        list.className = "preset-past-list";
+        pastOrder.forEach(({ it, idx }) => list.appendChild(makeRow(it, idx)));
+        bar.appendChild(list);
+      }
+      presetListEl.appendChild(bar);
+    }
 
     if (activePresetTab === "events") {
       const repSel = document.createElement("select");
@@ -2872,8 +2914,11 @@
       const m = parseInt(document.getElementById("peMonth")?.value || "", 10);
       const rep = document.getElementById("peRepeat")?.value || "once";
       if (!m || m < 1 || m > 12 || !d || d < 1 || d > 31 || !text) { showToast("월·일과 내용을 입력하세요"); return; }
+      // 날짜를 그대로 두고 내용만 고치면 연도도 그대로(지난 이벤트 오타를 고쳐도 내년으로 넘어가지 않게). 날짜를 바꿀 때만 가장 가까운 연도로.
+      const old = items[idx];
+      const sameDate = old && old.repeat === "once" && old.year && Number(old.month) === m && Number(old.day) === d;
       items[idx] = rep === "once"
-        ? { year: resolveEventYear(m, d), month: m, day: d, repeat: "once", text }
+        ? { year: sameDate ? old.year : resolveEventYear(m, d), month: m, day: d, repeat: "once", text }
         : { month: m, day: d, repeat: "yearly", text };
       before[idx] = items[idx];
     } else if (tab === "monthly") {
