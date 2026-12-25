@@ -1029,7 +1029,8 @@
     border-color: var(--holiday);
     color: #FFFFFF;
   }
-  .hist-section-title { font-size: 11px; font-weight: 700; color: var(--ink-muted); margin: 10px 0 6px; }
+  .hist-group { margin-top: 10px; }
+  .hist-list { padding: 0 6px; }
   .hist-item {
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -3296,12 +3297,20 @@
 
   function renderHistoryInModal() {
     histContainer.innerHTML = "";
+    // 실수로 '이 버전 불러오기'를 누르지 않게 접어 두고 제목을 눌러야 펼쳐진다(백업 창을 열 때마다 접힌 채로 시작).
     function buildHistGroup(title, list, storageKey, histKey, ctrl) {
-      if (!list.length) return;
-      const hTitle = document.createElement("div");
-      hTitle.className = "hist-section-title"; hTitle.textContent = title;
-      histContainer.appendChild(hTitle);
-      list.slice(0, 5).forEach((item) => {
+      const shown = list.slice(0, 5);
+      if (!shown.length) return;
+      const bar = document.createElement("div"); bar.className = "past-bar preset-past hist-group";
+      const head = document.createElement("button"); head.type = "button"; head.className = "past-toggle";
+      const lab = document.createElement("span"); lab.textContent = `${title} ${shown.length}개`;
+      const arrow = document.createElement("span"); arrow.textContent = "▾";
+      const body = document.createElement("div"); body.className = "hist-list"; body.hidden = true;
+      head.append(lab, arrow);
+      head.addEventListener("click", () => { body.hidden = !body.hidden; arrow.textContent = body.hidden ? "▾" : "▴"; });
+      bar.append(head, body);
+      histContainer.appendChild(bar);
+      shown.forEach((item) => {
         const box = document.createElement("div"); box.className = "hist-item";
         const meta = document.createElement("div"); meta.className = "hist-meta";
         const timeSpan = document.createElement("span"); timeSpan.textContent = item.t;
@@ -3318,7 +3327,7 @@
         meta.appendChild(timeSpan); meta.appendChild(restoreBtn);
         const prev = document.createElement("div"); prev.className = "hist-preview"; prev.textContent = item.text;
         box.appendChild(meta); box.appendChild(prev);
-        histContainer.appendChild(box);
+        body.appendChild(box);
       });
     }
     buildHistGroup("위 메모 이전 저장 기록", getHistory("hist_top"), "memo_top", "hist_top", topCtrl);
