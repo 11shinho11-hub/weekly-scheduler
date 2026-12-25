@@ -2645,6 +2645,21 @@
   const presetListEl = document.getElementById("presetList");
   const presetAddRowEl = document.getElementById("presetAddRow");
 
+  // 목록 앞의 날짜 글자와 보여 줄 순서(화면 목록과 전체화면 이미지가 같이 쓴다)
+  function presetWhenText(tab, it) {
+    if (tab === "events") return it.repeat === "once" ? `${it.year ? String(it.year).slice(2) + "년 " : ""}${it.month}/${it.day} · 1회` : `매년 ${it.month}/${it.day}`;
+    if (it.mode === "dow") return formatWeekdayLabel(it);
+    return it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`;
+  }
+  // 이벤트는 날짜순(매달 반복처럼 늦은 날짜가 위)으로, 날짜가 지난 1회 이벤트는 past로 따로 모은다.
+  // 보여 줄 순서만 바꾸고 저장 순서·순번은 그대로라 이 달만 변경 등은 영향 없음.
+  function presetOrder(tab, items) {
+    const all = items.map((it, idx) => ({ it, idx }));
+    if (tab !== "events") return { now: all, past: [] };
+    const desc = (a, b) => { const ka = eventDateKey(a.it), kb = eventDateKey(b.it); return ka < kb ? 1 : ka > kb ? -1 : a.idx - b.idx; };
+    return { now: all.filter((o) => !isPastEvent(o.it)).sort(desc), past: all.filter((o) => isPastEvent(o.it)).sort(desc) };
+  }
+
   function renderPresetTab() {
     presetTabs.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === activePresetTab));
     presetListEl.innerHTML = "";
@@ -2663,11 +2678,7 @@
       left.addEventListener("click", () => openPresetEditModal(activePresetTab, idx));
       const when = document.createElement("span");
       when.className = "preset-when";
-      when.textContent = activePresetTab === "events"
-        ? (it.repeat === "once" ? `${it.year ? String(it.year).slice(2) + "년 " : ""}${it.month}/${it.day} · 1회` : `매년 ${it.month}/${it.day}`)
-        : it.mode === "dow"
-          ? formatWeekdayLabel(it)
-          : (it.endDay && Number(it.endDay) > Number(it.day) ? `매달 ${it.day}~${it.endDay}일` : `매달 ${it.day}일`);
+      when.textContent = presetWhenText(activePresetTab, it);
       const txt = document.createElement("span");
       txt.className = "preset-text";
       txt.textContent = it.text;
@@ -2692,15 +2703,7 @@
       return row;
     };
 
-    // 이벤트는 날짜순(매달 반복처럼 늦은 날짜가 위)으로 보여 주고, 날짜가 지난 1회 이벤트는 아래 '지난 이벤트' 토글로 모은다.
-    // 화면 순서만 바꾸고 저장 순서·순번은 그대로라 이 달만 변경 등은 영향 없음.
-    let order = items.map((it, idx) => ({ it, idx }));
-    let pastOrder = [];
-    if (activePresetTab === "events") {
-      const desc = (a, b) => { const ka = eventDateKey(a.it), kb = eventDateKey(b.it); return ka < kb ? 1 : ka > kb ? -1 : a.idx - b.idx; };
-      pastOrder = order.filter((o) => isPastEvent(o.it)).sort(desc);
-      order = order.filter((o) => !isPastEvent(o.it)).sort(desc);
-    }
+    const { now: order, past: pastOrder } = presetOrder(activePresetTab, items); // 지난 이벤트는 아래 토글로
     order.forEach(({ it, idx }) => presetListEl.appendChild(makeRow(it, idx)));
     if (pastOrder.length) {
       const bar = document.createElement("div");
@@ -3432,7 +3435,6 @@
       const W = 780;
       const padX = 32;
       const maxW = W - padX * 2;
-      const scale = 2;
       const tmpC = document.createElement("canvas");
       const ctx = tmpC.getContext("2d");
       const fontBase = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
@@ -3478,10 +3480,41 @@
         rowBlocks.push({ type: "day", date: d, lines, h, isToday: k === todayKey, isHol: isHoliday(d), isSun: d.getDay() === 0, isSat: d.getDay() === 6 });
       });
 
-      const totalH = 32 + topLines.length * 21 + 24 + rowBlocks.reduce((s, b) => s + b.h, 0) + 24 + bottomLines.length * 21 + 36;
+      // 디데이와 아래 세 탭(매달 반복·구독·이벤트). 화면에서는 탭·토글로 접혀 있어도 이미지에는 모두 펼쳐 담는다.
+      // 화면 설정에서 숨긴 칸은 이미지에도 넣지 않는다.
+      const isShown = (id) => !layoutConfig.some((x) => x.id === id && x.visible === false);
+      const whenFont = `600 13.5px ${fontBase}`, itemFont = `14px ${fontBase}`;
+      const extra = [];
+      const addList = (title, rows, whenColor, textColor) => { // rows: [앞 글자, 내용]
+        if (!rows.length) return;
+        ctx.font = whenFont;
+        const labW = Math.min(maxW / 2, Math.max(...rows.map((r) => ctx.measureText(r[0]).width)) + 14);
+        extra.push({ type: "title", text: title, h: 28 });
+        rows.forEach(([when, text]) => {
+          const lines = wrapLines(text, maxW - labW, itemFont);
+          extra.push({ type: "item", when, lines, labW, whenColor, textColor, h: Math.max(1, lines.length) * 20 + 4 });
+        });
+      };
+      const addRule = (fill) => { // 내용이 있을 때만 위에 구분선
+        const n = extra.length;
+        fill();
+        if (extra.length > n) extra.splice(n, 0, { type: "rule", h: 22 });
+      };
+      if (isShown("dday")) addRule(() => addList("디데이", (ddayItems || []).map((it) => [it.title, calcDdayBadge(it.date, it.mode).text]), "#2C2824", "#2563EB"));
+      if (isShown("presets")) addRule(() => {
+        [["매달 반복", "monthly", monthlyItems], ["구독", "subs", subsItems], ["이벤트", "events", eventItems]].forEach(([title, tab, items]) => {
+          const { now, past } = presetOrder(tab, items);
+          const rows = (list) => list.map(({ it }) => [presetWhenText(tab, it), it.text]);
+          addList(title, rows(now), "#B45309", "#2C2824");
+          addList("지난 이벤트", rows(past), "#8C8275", "#8C8275");
+        });
+      });
+
+      const totalH = 32 + topLines.length * 21 + 24 + rowBlocks.reduce((s, b) => s + b.h, 0) + 36 + bottomLines.length * 21 + extra.reduce((s, b) => s + b.h, 0) + 36;
+      const scale = Math.min(2, Math.sqrt(16000000 / (W * totalH))); // 아이폰 캔버스 한도(약 1,677만 픽셀)를 넘지 않게
       const canvas = document.createElement("canvas");
-      canvas.width = W * scale;
-      canvas.height = totalH * scale;
+      canvas.width = Math.floor(W * scale);
+      canvas.height = Math.floor(totalH * scale);
       const c = canvas.getContext("2d");
       c.scale(scale, scale);
 
@@ -3533,11 +3566,29 @@
       y += 10;
       c.strokeStyle = "#E6E0D4";
       c.beginPath(); c.moveTo(padX, y); c.lineTo(W - padX, y); c.stroke();
-      y += 14;
+      y += 26;
 
       c.font = `14px ${fontBase}`;
       c.fillStyle = "#2C2824";
       bottomLines.forEach((ln) => { c.fillText(ln, padX, y); y += 21; });
+
+      extra.forEach((b) => {
+        if (b.type === "rule") {
+          c.beginPath(); c.moveTo(padX, y + 10); c.lineTo(W - padX, y + 10); c.stroke();
+        } else if (b.type === "title") {
+          c.font = `700 12px ${fontBase}`;
+          c.fillStyle = "#8C8275";
+          c.fillText(b.text, padX, y + 18);
+        } else {
+          c.font = whenFont;
+          c.fillStyle = b.whenColor;
+          c.fillText(b.when, padX, y + 15, b.labW - 8);
+          c.font = itemFont;
+          c.fillStyle = b.textColor;
+          b.lines.forEach((ln, i) => c.fillText(ln, padX + b.labW, y + 15 + i * 20));
+        }
+        y += b.h;
+      });
 
       canvas.toBlob(async (blob) => {
         if (!blob) return;
