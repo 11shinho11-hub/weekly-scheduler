@@ -13,6 +13,33 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
+<script>
+/* 켜짐 확인: 폰에 저장해 둔 화면으로 열렸을 때만(data-shell-id) 동작한다.
+   날짜 줄이 실제로 그려졌으면 sw.js에 '정상'을 알리고, 켜지다 멈췄으면 그 버전을 버리게 한 뒤
+   한 번 다시 열어 이전 버전으로 돌아간다. */
+(function () {
+  var id = document.documentElement.getAttribute("data-shell-id"), sw = navigator.serviceWorker;
+  if (!id || !sw) return;
+  document.addEventListener("DOMContentLoaded", function () {
+    var c = sw.controller, ch, done = false;
+    if (!c) return;
+    if (document.querySelector("#dayList .day-row, #calGrid .cal-cell")) { c.postMessage({ type: "boot-ok", id: id }); return; }
+    function again() {
+      if (done) return;
+      done = true;
+      try {
+        if (Date.now() - Number(sessionStorage.getItem("shell_retry_at") || 0) < 15000) return; // 되풀이 방지
+        sessionStorage.setItem("shell_retry_at", String(Date.now()));
+      } catch (e) { return; }
+      location.reload();
+    }
+    ch = new MessageChannel();
+    ch.port1.onmessage = again;
+    setTimeout(again, 1500);
+    c.postMessage({ type: "boot-fail", id: id }, [ch.port2]);
+  });
+})();
+</script>
 <style>
   :root {
     --bg: #FFFFFF;
@@ -1119,6 +1146,7 @@
       <p class="modal-title">백업 · 저장 이력</p>
       <p class="modal-desc">모든 일정과 위·아래 메모는 이 기기에 자동 저장돼요. 파일로 따로 저장하거나 복원할 수도 있어요.</p>
       <p id="persistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 10px;">🛡️ 저장공간 보호: 확인 중…</p>
+      <p id="shellStatusText" style="font-size:11px;color:var(--ink-faint);margin:-6px 0 10px;"></p>
       <div class="modal-stack">
         <button type="button" class="modal-btn" id="exportPngBtn">전체화면 이미지 저장 (PNG)</button>
         <button type="button" class="modal-btn" id="exportNotesBtn">메모장 양식으로 복사 · 보내기</button>
@@ -3299,17 +3327,23 @@
 
   const refreshBtn = document.getElementById("refreshBtn");
   if (refreshBtn) {
+    // 저장해 둔 화면을 먼저 지우지 않는다(인터넷이 없을 때 눌러도 앱이 계속 열리게). 새 버전을 받은 뒤 다시 연다.
     refreshBtn.addEventListener("click", async () => {
-      try {
-        if ("serviceWorker" in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map((r) => r.update()));
+      const ctrl = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (ctrl) {
+        refreshBtn.textContent = "↻ 확인 중…";
+        const result = await new Promise((resolve) => {
+          const ch = new MessageChannel();
+          setTimeout(() => resolve("offline"), 8000);
+          ch.port1.onmessage = (e) => resolve(e.data);
+          ctrl.postMessage({ type: "update" }, [ch.port2]);
+        });
+        if (result === "offline") {
+          refreshBtn.textContent = "↻ 새로고침";
+          showToast("인터넷이 안 돼서 새 버전은 확인 못 했어요");
+          await new Promise((r) => setTimeout(r, 1200));
         }
-        if ("caches" in window) {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
-        }
-      } catch {}
+      }
       location.reload();
     });
   }
@@ -3974,20 +4008,23 @@
         .catch(() => showPersistStatus("error"));
     } else showPersistStatus("unsupported");
   } catch (e) { showPersistStatus("error"); }
+
+  // 이번에 어떻게 열렸는지(폰에 저장된 화면인지, 서버에서 받았는지)와 걸린 시간을 백업 창에 보여 준다.
+  try {
+    const sec = (performance.now() / 1000).toFixed(1);
+    document.getElementById("shellStatusText").textContent =
+      !("serviceWorker" in navigator) ? `⚡ 바로 열기: 이 기기에서는 지원하지 않아요(이번에 ${sec}초)`
+      : document.documentElement.hasAttribute("data-shell-id") ? `⚡ 바로 열기: 켜짐 · 이번에 ${sec}초 만에 열렸어요`
+      : `⚡ 바로 열기: 준비 중 · 이번엔 서버에서 받아 ${sec}초 걸렸어요(다음부터 바로 열려요)`;
+  } catch (e) { console.error(e); }
 })();
 </script>
 <script>
+/* 화면 파일을 폰에 저장해 두고 바로 열기(sw.js). 등록이 안 되는 환경에서는 예전처럼 서버에서 받아 열린다. */
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.getRegistrations().then(function (regs) {
-      regs.forEach(function (r) { r.unregister(); });
-    }).catch(function () {});
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {});
   });
-}
-if ("caches" in window) {
-  caches.keys().then(function (keys) {
-    keys.forEach(function (k) { caches.delete(k); });
-  }).catch(function () {});
 }
 </script>
 </body>
