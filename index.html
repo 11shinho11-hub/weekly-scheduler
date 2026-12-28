@@ -12,6 +12,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
+<!-- 시작 그림: 앱이 켜지는 동안 아이폰이 띄우는 검정(라이트 모드는 흰색) 빈 화면 대신 앱 첫 화면 모양을 보여 준다.
+     홈 화면에 추가할 때 한 번만 읽히므로 이미 추가한 아이콘에는 적용되지 않는다. 화면 크기 393x852pt(@3x) 아이폰용. -->
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="splash-dark.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="splash-light.png">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <script>
 /* 켜짐 확인: 폰에 저장해 둔 화면으로 열렸을 때만(data-shell-id) 동작한다.
@@ -1148,6 +1152,7 @@
       <p class="modal-desc">모든 일정과 위·아래 메모는 이 기기에 자동 저장돼요. 파일로 따로 저장하거나 복원할 수도 있어요.</p>
       <p id="persistStatusText" style="font-size:11px;color:var(--ink-faint);margin:0 0 10px;">🛡️ 저장공간 보호: 확인 중…</p>
       <p id="shellStatusText" style="font-size:11px;color:var(--ink-faint);margin:-6px 0 10px;"></p>
+      <p id="openLogText" style="font-size:11px;color:var(--ink-faint);margin:-6px 0 10px;"></p>
       <div class="modal-stack">
         <button type="button" class="modal-btn" id="exportPngBtn">전체화면 이미지 저장 (PNG)</button>
         <button type="button" class="modal-btn" id="exportNotesBtn">메모장 양식으로 복사 · 보내기</button>
@@ -1166,6 +1171,7 @@
           <button type="button" class="modal-btn" id="repoBackupNowBtn" style="flex:1;min-width:110px;">저장 · 지금 백업</button>
           <button type="button" class="modal-btn" id="repoRestoreBtn" style="flex:1;min-width:100px;">저장소에서 복원</button>
           <button type="button" class="modal-btn danger" id="repoDisconnectBtn" style="display:none;">해제</button>
+          <button type="button" class="modal-btn" id="repoCopyTokenBtn" style="display:none;flex:1 1 100%;">토큰 복사 (새 아이콘으로 옮길 때)</button>
         </div>
       </div>
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
@@ -3803,9 +3809,11 @@
   const repoBackupNowBtn = document.getElementById("repoBackupNowBtn");
   const repoRestoreBtn = document.getElementById("repoRestoreBtn");
   const repoDisconnectBtn = document.getElementById("repoDisconnectBtn");
+  const repoCopyTokenBtn = document.getElementById("repoCopyTokenBtn");
   let repoBusy = false;
   let repoLastTry = 0;
   let repoRestoreArmedAt = 0;
+  let repoOverwriteArmedAt = 0;
 
   function hashText(s) {
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -3819,9 +3827,12 @@
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
   function dataSignature(data) {
+    // 저장소(localStorage)에서 읽는 순서는 열 때마다 달라질 수 있어, 이름순으로 맞춘 뒤 비교한다(내용이 같으면 다시 올리지 않게).
+    const sorted = (v) => Array.isArray(v) ? v.map(sorted)
+      : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
     const copy = Object.assign({}, data);
     delete copy.exported_at;
-    return hashText(JSON.stringify(copy));
+    return hashText(JSON.stringify(sorted(copy)));
   }
   function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(str);
@@ -3850,6 +3861,7 @@
     if (repoNameInput && document.activeElement !== repoNameInput) repoNameInput.value = repo || REPO_DEFAULT;
     if (repoTokenInput && document.activeElement !== repoTokenInput) repoTokenInput.value = tok;
     if (repoDisconnectBtn) repoDisconnectBtn.style.display = tok ? "inline-flex" : "none";
+    if (repoCopyTokenBtn) repoCopyTokenBtn.style.display = tok ? "block" : "none";
     if (repoStatusText) {
       repoStatusText.style.color = tok && err ? "var(--sunday)" : "";
       if (!tok) repoStatusText.textContent = "본인만 볼 수 있는 GitHub 비공개 저장소에 자동으로 백업해요. 내용이 바뀌면 앱을 열거나 닫을 때 올라가고, 날짜별 기록이 남아요.";
@@ -3877,6 +3889,15 @@
     }
     flushMemos();
     const data = collectAllData();
+    // 새로 추가한 아이콘처럼 비어 있는 앱이 저장소의 기존 백업을 빈 내용으로 덮어쓰지 않게 막는다.
+    if (!Object.keys(data.days).length && !data.memo_top.trim() && !data.memo_bottom.trim()
+      && ![data.presets_monthly, data.presets_subs, data.presets_events, data.presets_ddays].some((a) => a && a.length)) {
+      if (manual) {
+        if (!localStorage.getItem("repo_backup_sig")) localStorage.removeItem("repo_backup_token");
+        showToast("이 앱은 비어 있어요 · '저장소에서 복원'을 눌러 주세요");
+      }
+      return false;
+    }
     const sig = dataSignature(data);
     repoBusy = true;
     repoLastTry = Date.now();
@@ -3887,6 +3908,15 @@
       if (head.status === 200) {
         const meta = await head.json();
         sha = meta && meta.sha ? meta.sha : null;
+        // 이 앱에서 처음 연결하는데 저장소에 이미 백업이 있으면, 직접 한 번 더 눌러야 덮어쓴다(자동 백업은 덮어쓰지 않는다).
+        if (!localStorage.getItem("repo_backup_sig") && (!manual || Date.now() - repoOverwriteArmedAt > 6000)) {
+          if (manual) {
+            repoOverwriteArmedAt = Date.now();
+            localStorage.removeItem("repo_backup_token"); // 확인 전에는 연결하지 않은 상태로 둔다
+            showToast("이미 백업이 있어요 · 가져오려면 '저장소에서 복원', 덮어쓰려면 한 번 더");
+          } else setRepoError("저장소에 이미 백업이 있어요. 가져오려면 복원, 덮어쓰려면 지금 백업을 눌러 주세요");
+          return false;
+        }
       } else if (head.status !== 404) {
         throw { status: head.status };
       }
@@ -3960,6 +3990,14 @@
 
   if (repoBackupNowBtn) repoBackupNowBtn.addEventListener("click", () => uploadToRepo(true));
   if (repoRestoreBtn) repoRestoreBtn.addEventListener("click", () => restoreFromRepo());
+  if (repoCopyTokenBtn) {
+    repoCopyTokenBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(localStorage.getItem("repo_backup_token") || "");
+        showToast("토큰을 복사했어요 · 새 아이콘의 토큰 칸에 붙여넣으세요");
+      } catch { showToast("복사하지 못했어요"); }
+    });
+  }
   if (repoDisconnectBtn) {
     repoDisconnectBtn.addEventListener("click", () => {
       ["repo_backup_token", "repo_backup_repo", "repo_backup_last", "repo_backup_error", "repo_backup_sig"].forEach((k) => localStorage.removeItem(k));
@@ -4040,6 +4078,32 @@
   });
   window.addEventListener("pageshow", (e) => { if (e.persisted) reloadIfDateChanged(false); });
   window.addEventListener("pagehide", flushMemos);
+
+  // 최근 열림 기록: 검정 화면이 어떤 때 뜨는지 보려고 남긴다(최근 6번, 백업에는 넣지 않음).
+  // 새로 켜짐 = 앱이 완전히 꺼졌다 켜짐 / 다시 그림 = 앱은 살아 있고 화면만 꺼졌다 켜짐 / 이어짐 = 안 꺼지고 그대로
+  function addOpenLog(kind) {
+    try {
+      const now = new Date(), hid = Number(localStorage.getItem("open_log_hidden") || 0), min = Math.round((now - hid) / 60000);
+      const gap = !hid ? "" : `(${min < 1 ? "1분 안" : min < 60 ? `${min}분 만` : `${Math.round(min / 60)}시간 만`})`;
+      const log = JSON.parse(localStorage.getItem("open_log") || "[]");
+      log.unshift(`${pad2(now.getHours())}:${pad2(now.getMinutes())} ${kind}${gap}`);
+      localStorage.setItem("open_log", JSON.stringify(log.slice(0, 6)));
+    } catch (e) { console.error(e); }
+  }
+  try {
+    const alive = sessionStorage.getItem("open_alive"), left = Number(sessionStorage.getItem("open_left") || 0);
+    sessionStorage.setItem("open_alive", "1");
+    if (!alive) addOpenLog("새로 켜짐");
+    else if (Date.now() - left > 5000) addOpenLog("다시 그림"); // 방금 스스로 새로고침한 경우는 빼고
+    window.addEventListener("pagehide", () => { try { sessionStorage.setItem("open_left", String(Date.now())); } catch {} });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") addOpenLog("이어짐");
+      else { try { localStorage.setItem("open_log_hidden", String(Date.now())); } catch {} }
+    });
+    backupBtn.addEventListener("click", () => {
+      document.getElementById("openLogText").textContent = "🕘 최근 열림: " + JSON.parse(localStorage.getItem("open_log") || "[]").join(" · ");
+    });
+  } catch (e) { console.error(e); }
 
   try { refreshRepoUi(); } catch (e) { console.error(e); }
   try { applyFontScale(); } catch (e) { console.error(e); }

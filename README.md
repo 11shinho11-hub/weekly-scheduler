@@ -49,6 +49,7 @@
 | `index.html` | 앱 본체 (HTML/CSS/JS 한 파일) |
 | `manifest.json` | 앱 이름·아이콘·standalone 표시 설정 |
 | `sw.js` | 화면 파일을 폰에 저장해 두고 바로 열기 |
+| `splash-dark.png`, `splash-light.png` | 앱이 켜지는 동안 보이는 시작 그림(홈 화면에 추가할 때 한 번 읽힘) |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-180.png` | 홈 화면 아이콘 |
 
 ## 배포
