@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
-<!-- 시작 그림: 앱이 켜지는 동안 아이폰이 띄우는 검정(라이트 모드는 흰색) 빈 화면 대신 앱 첫 화면 모양을 보여 준다.
+<!-- 시작 그림: 앱이 켜지는 동안 아이폰이 띄우는 검정(라이트 모드는 흰색) 빈 화면 대신 로고와 이름을 보여 준다.
      홈 화면에 추가할 때 한 번만 읽히므로 이미 추가한 아이콘에는 적용되지 않는다. 화면 크기 393x852pt(@3x) 아이폰용. -->
 <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="splash-dark.png">
 <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="splash-light.png">
@@ -1305,7 +1305,7 @@
   <div class="modal-backdrop" id="askModal" role="dialog" aria-modal="true">
     <div class="modal-box">
       <p class="modal-title" id="askTitle"></p>
-      <p class="modal-desc" id="askDesc"></p>
+      <p class="modal-desc" id="askDesc" style="word-break:keep-all;overflow-wrap:anywhere;"></p>
       <div class="modal-actions">
         <button type="button" class="modal-btn" id="askNoBtn">아니요</button>
         <button type="button" class="modal-btn" id="askYesBtn"></button>
@@ -3860,6 +3860,11 @@
     delete copy.exported_at;
     return hashText(JSON.stringify(sorted(copy)));
   }
+  // 새로 추가한 아이콘처럼 일정·메모·목록이 하나도 없는 앱인지
+  function isBlank(data) {
+    return !Object.keys(data.days).length && !data.memo_top.trim() && !data.memo_bottom.trim()
+      && ![data.presets_monthly, data.presets_subs, data.presets_events, data.presets_ddays].some((a) => a && a.length);
+  }
   function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(str);
     let bin = "";
@@ -3916,8 +3921,7 @@
     flushMemos();
     const data = collectAllData();
     // 새로 추가한 아이콘처럼 비어 있는 앱이 저장소의 기존 백업을 빈 내용으로 덮어쓰지 않게 막는다.
-    if (!Object.keys(data.days).length && !data.memo_top.trim() && !data.memo_bottom.trim()
-      && ![data.presets_monthly, data.presets_subs, data.presets_events, data.presets_ddays].some((a) => a && a.length)) {
+    if (isBlank(data)) {
       if (manual) {
         if (!localStorage.getItem("repo_backup_sig")) localStorage.removeItem("repo_backup_token");
         showToast("이 앱은 비어 있어요 · '저장소에서 복원'을 눌러 주세요");
@@ -3972,23 +3976,11 @@
     }
   }
 
-  async function restoreFromRepo() {
-    if (repoBusy) return;
-    const repo = (repoNameInput && repoNameInput.value.trim()) || localStorage.getItem("repo_backup_repo") || REPO_DEFAULT;
-    const tok = (repoTokenInput && repoTokenInput.value.trim()) || localStorage.getItem("repo_backup_token") || "";
-    if (!tok) { showToast("토큰을 먼저 넣어 주세요"); return; }
-    // 지금 데이터를 덮어쓰므로 4초 안에 한 번 더 눌러야 복원
-    if (Date.now() - repoRestoreArmedAt > 4000) {
-      repoRestoreArmedAt = Date.now();
-      repoRestoreBtn.textContent = "한 번 더 누르면 복원";
-      setTimeout(() => { if (Date.now() - repoRestoreArmedAt >= 4000) repoRestoreBtn.textContent = "저장소에서 복원"; }, 4100);
-      return;
-    }
-    repoRestoreArmedAt = 0;
-    repoRestoreBtn.textContent = "저장소에서 복원";
+  // 저장소의 백업을 받아 이 앱에 넣고 자동 백업까지 연결한다. 성공하면 "", 실패하면 이유를 돌려준다.
+  async function pullFromRepo(repo, tok) {
     repoBusy = true;
     try {
-      const res = await fetch(repoFileUrl(repo), { headers: repoHeaders(tok, true), cache: "no-store" });
+      const res = await fetch(repoFileUrl(repo), { headers: repoHeaders(tok, true), cache: "no-store" }).catch(() => { throw { status: -1 }; });
       if (!res.ok) throw { status: res.status };
       const parsed = JSON.parse(await res.text());
       if (!parsed || typeof parsed !== "object") throw new Error("empty");
@@ -3998,12 +3990,50 @@
       localStorage.setItem("repo_backup_sig", dataSignature(collectAllData()));
       setRepoError("");
       showToast("저장소에서 복원했어요");
+      return "";
     } catch (err) {
-      showToast("복원 실패 · " + (err && err.status ? explainRepoError(err.status) : "백업 내용을 읽지 못했어요"));
       console.error("Repo restore failed:", err);
+      return err && err.status ? explainRepoError(err.status) : "백업 내용을 읽지 못했어요";
     } finally {
       repoBusy = false;
     }
+  }
+
+  async function restoreFromRepo() {
+    if (repoBusy) return;
+    const repo = (repoNameInput && repoNameInput.value.trim()) || localStorage.getItem("repo_backup_repo") || REPO_DEFAULT;
+    const tok = (repoTokenInput && repoTokenInput.value.trim()) || localStorage.getItem("repo_backup_token") || "";
+    if (!tok) { showToast("토큰을 먼저 넣어 주세요"); return; }
+    flushMemos();
+    // 지금 데이터를 덮어쓰므로 4초 안에 한 번 더 눌러야 복원(비어 있는 앱은 덮어쓸 것이 없어 바로 복원)
+    if (!isBlank(collectAllData()) && Date.now() - repoRestoreArmedAt > 4000) {
+      repoRestoreArmedAt = Date.now();
+      repoRestoreBtn.textContent = "한 번 더 누르면 복원";
+      setTimeout(() => { if (Date.now() - repoRestoreArmedAt >= 4000) repoRestoreBtn.textContent = "저장소에서 복원"; }, 4100);
+      return;
+    }
+    repoRestoreArmedAt = 0;
+    repoRestoreBtn.textContent = "저장소에서 복원";
+    const why = await pullFromRepo(repo, tok);
+    if (why) showToast("복원 실패 · " + why);
+  }
+
+  // 홈 화면에 새로 추가해 아직 비어 있는 앱이면 켜자마자 묻는다. 쓰던 아이콘에서 '토큰 복사'를 하고 왔다면 한 번만 눌러 그대로 옮긴다.
+  function askMoveIn(failed) {
+    ask({
+      title: failed ? "가져오지 못했어요" : "쓰던 일정을 가져올까요?",
+      desc: failed || "쓰던 아이콘의 💾 백업에서 ‘토큰 복사’를 누르고 왔으면 가져오기만 누르세요. ‘붙여넣기’가 뜨면 그것도 눌러 주세요.",
+      yes: failed ? "다시 시도" : "가져오기",
+      onYes: async () => {
+        let tok = "";
+        try { tok = (await navigator.clipboard.readText()).trim(); }
+        catch { askMoveIn("붙여넣기가 안 됐어요. 다시 누른 뒤 ‘붙여넣기’가 뜨면 눌러 주세요. 계속 안 되면 💾 백업의 토큰 칸에 직접 붙여넣어 주세요."); return; }
+        if (!/^[A-Za-z0-9_]{20,}$/.test(tok)) { askMoveIn("복사된 토큰이 없어요. 쓰던 아이콘의 💾 백업에서 ‘토큰 복사’를 누른 뒤 다시 눌러 주세요."); return; }
+        showToast("가져오는 중이에요…");
+        const why = await pullFromRepo(REPO_DEFAULT, tok);
+        if (why) askMoveIn(why);
+      }
+    });
   }
 
   function maybeAutoBackupRepo() {
@@ -4018,10 +4048,13 @@
   if (repoRestoreBtn) repoRestoreBtn.addEventListener("click", () => restoreFromRepo());
   if (repoCopyTokenBtn) {
     repoCopyTokenBtn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(localStorage.getItem("repo_backup_token") || "");
-        showToast("토큰을 복사했어요 · 새 아이콘의 토큰 칸에 붙여넣으세요");
-      } catch { showToast("복사하지 못했어요"); }
+      try { await navigator.clipboard.writeText(localStorage.getItem("repo_backup_token") || ""); }
+      catch { showToast("복사하지 못했어요"); return; }
+      // 방금 고친 내용까지 새 아이콘으로 넘어가게, 백업이 밀려 있으면 지금 올린다.
+      flushMemos();
+      const backedUp = () => dataSignature(collectAllData()) === localStorage.getItem("repo_backup_sig");
+      if (!backedUp()) { showToast("백업하는 중이에요…"); await uploadToRepo(false); }
+      showToast(backedUp() ? "토큰 복사 완료 · 새 아이콘에서 '가져오기'를 누르세요" : "토큰은 복사했지만 최신 내용은 아직 백업 전이에요");
     });
   }
   if (repoDisconnectBtn) {
@@ -4181,6 +4214,10 @@
   try { renderDdays(); } catch (e) { console.error(e); }
   try { renderPresetTab(); } catch (e) { console.error(e); }
   try { applyViewMode(); } catch (e) { console.error(e); }
+  try {
+    const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+    if (installed && !localStorage.getItem("repo_backup_token") && isBlank(collectAllData())) askMoveIn();
+  } catch (e) { console.error(e); }
 
   // 폰 저장공간이 부족해도 이 앱 데이터는 자동 정리 대상에서 빼 달라고 요청한다(사파리는 묻지 않고 사용 이력을 보고 허락·거절).
   // 허락 전이면 열 때마다 다시 요청하고, 결과는 백업 창 맨 위 '🛡️ 저장공간 보호' 줄에 보여 준다. 실패해도 앱 동작에는 영향 없음.
